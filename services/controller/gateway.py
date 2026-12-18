@@ -13,7 +13,7 @@ from .timing import Timings
 
 from services.benchmarks import ALL_MUTATING, ALL_ROBOT_TOOLS, OBSERVE_TOOLS, STATUS_TOOLS, planning_only
 from services.mcp_contract import Contract
-from services.simulator.io import SimulatorExited
+from services.simulator.io import SimulatorError, SimulatorExited
 # Every benchmark's physics-advancing tools; a session's contract admits only its own.
 MUTATING = ALL_MUTATING
 PRIVATE = {"seed", "eval_seed", "formal_seed", "layout_id", "sim_gpu", "sim_port", "metadata", "environment_spec", "demonstration_context"}
@@ -57,7 +57,10 @@ def complete(value):
 
 class Gateway:
     def __init__(self, backend, gemini, *, audit, charge, refund, budget, on_success=lambda: None,
-                 publish_sequence=lambda value: None, contract=None, provider_log=lambda record: None):
+                 publish_sequence=lambda value: None, contract=None, provider_log=lambda record: None,
+                 observation_only=False):
+        self.observation_only = observation_only
+        self.infrastructure_failure = None
         self.provider_log = provider_log
         self.contract = contract or Contract.from_config(getattr(backend, "config", None), isolated=True)
         self.backend, self.gemini = backend, gemini
@@ -81,12 +84,19 @@ class Gateway:
             self.simulator_exited = None
             return self._token
 
+    def interactive_evaluation(self, backend, **arguments):
+        """Return the agent-visible evaluation for this episode, respecting its feedback protocol."""
+        if not self.contract.bench.live_success_check and not self.terminal:
+            return {'status': 'in_progress', 'message': 'The task outcome is available when the episode ends.'}
+        return backend.evaluate(**arguments)
+
     def revoke(self):
         with self._lock:
             self._token = None
 
     def definitions(self):
-        return self.contract.select([t for t in self.backend.tools() if t["name"] in self.contract.robot_names] + [{
+        return self.contract.select([t for t in self.backend.tools() if t["name"] in self.contract.robot_names
+                                     and not (self.observation_only and t["name"] in MUTATING)] + [{
             "name": "gemini_generate", "description": "OpenRouter-style chat completion via Gemini 3.8 Flash: text/images, JSON schema output and client function calling. Returns the complete assistant message plus usage/cost/API budget; Gemini spending, call and token counts are not limited. Per-request size/output limits still apply. Preserve assistant messages including reasoning_details when sending tool results. Tool calls are data only: your script validates and executes functions; they are never executed for you. Images: {type: image, mimeType: image/png or image/jpeg, data: base64}, or image_url with an inline data URL. No paths, remote URLs or server tools. See gemini skill references/api.md.",
             "inputSchema": {"type": "object", "additionalProperties": False,
                 "required": ["messages"], "properties": {
@@ -144,6 +154,14 @@ class Gateway:
                     self.terminal, self.simulator_exited = True, str(exc)
                 failure = {**public_failure(exc, operation=self.operation, stage=self.stage),
                            'episode_ended': self.terminal}
+                native_failure = (self.stage == 'native_execution' and
+                                  isinstance(exc, (OSError, SimulatorError, SimulatorExited))
+                                  and not isinstance(exc, PermissionError))
+                if self.contract.matched_development and (native_failure or self.stage == 'artifact_publication'):
+                    self.infrastructure_failure = failure
+                    failure = {'type': type(exc).__name__, 'operation': self.operation, 'stage': self.stage,
+                               'reason': 'The service failed; operator verification is required.',
+                               'episode_ended': self.terminal}
                 if self.stage == 'provider_request':
                     try:  # The provider's raw answer stays in the operator's private log.
                         self.provider_log(provider_record(exc, call_id=self.call_id))
@@ -167,6 +185,8 @@ class Gateway:
     def call(self, name, arguments):
         self.operation = name
         self.contract.require_robot(name, arguments)
+        if self.observation_only and name in MUTATING:
+            raise PermissionError("Read-only observation episode: robot steps are disabled")
         if self.simulator_exited and name not in {"gemini_generate"} | STATUS_TOOLS:
             raise PermissionError(f'The simulator is gone ({self.simulator_exited}); this episode cannot continue')
         if self.terminal and name not in {"gemini_generate"} | STATUS_TOOLS | OBSERVE_TOOLS:

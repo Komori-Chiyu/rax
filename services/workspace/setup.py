@@ -34,6 +34,7 @@ class Setup:
     expert_demonstrations: int = 0
     # What they hold (Configuration.expert_content): 'full', or 'images' (front-camera observations only).
     expert_content: str = 'full'
+    collection: int = 0  # Layout collection used in this workspace.
 
     def __post_init__(self):
         object.__setattr__(self, 'options', frozenset(self.options))
@@ -65,6 +66,9 @@ class Setup:
         return {
             'agent_cli': self.cli,
             'camera_geometry': contract.observation.geometry,
+            'matched_development': contract.matched_development,
+            'selectable_probe_seeds': contract.selectable_probe_seeds,
+            'external_perception': contract.external_perception,
             'environments': contract.environments,
             'multi_env': contract.environments > 1,
             'subagent_cap': contract.subagent_cap,
@@ -89,6 +93,7 @@ class Setup:
             'method_skills': bench.method_skills,
             # Episodes are scored with partial credit, which the instructions ask the agent to maximize.
             'partial_credit': bench.partial_credit,
+            'live_success_check': bench.live_success_check,
             # Formal episodes earn graded scores; False: each succeeds or fails (share of successes).
             'graded_score': bench.graded_score,
             # Episodes have a wall-clock limit (status.episode_timeout_seconds); others end at their step limit.
@@ -97,7 +102,7 @@ class Setup:
             # its workspaces carry.
             'benchmark': contract.benchmark,
             **{name: name == contract.benchmark for name in BENCHMARKS},
-            'robot': bench.robot_facts(self.task),
+            'robot': bench.robot_facts(self.task, collection=self.collection),
             # The robot has wrist cameras (wrist-camera-inspection applies).
             'wrist_cameras': wrist_cameras(contract.benchmark),
         }

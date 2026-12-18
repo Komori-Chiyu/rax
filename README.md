@@ -1,4 +1,11 @@
-# RAX on LIBERO-PRO (native branch)
+# RAX on LIBERO-Pro · Serial campaign
+
+This experimental branch extends [upstream RAX](https://github.com/robot-agent-exploration/rax/tree/1767412c5300b9358059ae6a39740c3c28d2b8b9).
+It runs 80 conditions with DeepSeek, SAM3, paired seeded resets and a shared development notebook.
+Read the **[serial campaign guide](docs/SERIAL_LIBERO.md)** for the v3 protocol and required local services.
+The standard RAX instructions below describe the upstream workflow.
+
+## Standard native workflow
 
 **[Project website](https://robot-agent-exploration.com/)** · [Paper](https://robot-agent-exploration.com/rax.pdf) · [All branches](https://github.com/robot-agent-exploration/rax/tree/main)
 

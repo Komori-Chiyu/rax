@@ -19,7 +19,9 @@ STATUS, OBSERVE = "libero_status", "libero_observe"
 STEP = "libero_step"
 PIXEL_TO_POSITION = "libero_pixel_to_position"
 
-ROBOT_TOOLS = frozenset({STATUS, OBSERVE, STEP, PIXEL_TO_POSITION})
+SEGMENT = "libero_segment"
+
+ROBOT_TOOLS = frozenset({STATUS, OBSERVE, STEP, PIXEL_TO_POSITION, SEGMENT})
 assert ROBOT_TOOLS == LIBERO_PRO_TOOLS, "services/benchmarks.py and the LIBERO-PRO tool set disagree"
 MUTATING = frozenset({STEP})
 MAX_ACTION_ROWS = 100
@@ -57,10 +59,11 @@ def tool_definitions():
             "Episode status, step budget, the official action and state layouts, cameras and instruction. No physics."),
          "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
         {"name": OBSERVE, "description": (
-            f"Current observation: the {TK.IMAGE_SIZE}x{TK.IMAGE_SIZE} RGB images of the third-person and wrist "
+            "Current observation: RGB images at the image_size in libero_status from the third-person and wrist "
             "cameras (upright, as each camera sees) with depth attachments and calibration, the 8-D proprioceptive "
             "state (end-effector position and axis-angle orientation, gripper finger positions) and the "
-            "instruction. No physics; the observation is cached after the last motion."),
+            "instruction. In workspaces with measured arm joints, arm_joint_positions_rad is ordered joint 1 to 7. "
+            "No physics; the observation is cached after the last motion."),
          "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
         {"name": STEP, "description": (
             f"Execute 1..{MAX_ACTION_ROWS} rows of the official 7-D action, one control step each ({CONTROL_TEXT}): "
@@ -73,6 +76,15 @@ def tool_definitions():
              "actions": {"type": "array", "minItems": 1, "maxItems": MAX_ACTION_ROWS,
                          "items": {"type": "array", "items": {"type": "number", "minimum": -1, "maximum": 1},
                                    "minItems": TK.ACTION_DIM, "maxItems": TK.ACTION_DIM}}}}},
+        {"name": SEGMENT, "description": (
+            "Segment a short text description in one current upright RGB camera image using SAM3. "
+            "Pass the observation's step_id. Returns predicted pixel boxes, scores and binary mask PNG "
+            "attachments in image coordinates (u right, v down); an empty list means no matches. No physics."),
+         "inputSchema": {"type": "object", "additionalProperties": False,
+                         "required": ["observation_step_id", "camera", "text"], "properties": {
+                             "observation_step_id": {"type": "integer", "minimum": 0},
+                             "camera": {"type": "string", "enum": list(CAMERAS)},
+                             "text": {"type": "string", "minLength": 1, "maxLength": 256}}}},
         {"name": PIXEL_TO_POSITION, "description": (
             "Back-project 1..32 pixels of the current observation's depth images into world-frame points "
             "(metres), using each camera's calibration. Pass the observation's step_id."),
@@ -115,6 +127,14 @@ def validate_request(name, arguments):
     elif name == STEP:
         _only(arguments, ("actions",))
         validate_actions(arguments.get("actions"))
+    elif name == SEGMENT:
+        _only(arguments, ("observation_step_id", "camera", "text"))
+        step = arguments.get("observation_step_id")
+        reject_unless(type(step) is int and step >= 0, "observation_step_id must be a nonnegative integer")
+        reject_unless(arguments.get("camera") in CAMERAS, "Unknown LIBERO camera")
+        text = arguments.get("text")
+        reject_unless(isinstance(text, str) and bool(text.strip()) and len(text) <= 256,
+                      "text must be a nonempty description of at most 256 characters")
     elif name == PIXEL_TO_POSITION:
         _only(arguments, ("observation_step_id", "selections", "depth_window_radius"))
         reject_unless(type(arguments.get("observation_step_id")) is int, "observation_step_id must be an integer")

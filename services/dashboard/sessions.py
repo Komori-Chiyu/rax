@@ -39,7 +39,7 @@ DEFAULTS = dict(task=benchmark_named(DEFAULT).task_names()[0], sim_gpu='0', epis
                 agent_formal='off', formal_context='compact', transfer_parts='memory,code,handoff',
                 write_handoff='off', adaptation_source='', adaptation_context='compact',
                 transfer_mb=100,
-                demonstration_context='terminal_state', agent_cli='codex', agent_provider='openrouter', agent_effort='xhigh',
+                demonstration_context='terminal_state', agent_cli='codex', agent_provider='openrouter', agent_effort='high',
                 task_rules='public', episode_reviews='off', expert_demonstrations=0, expert_content='full')
 # A new form starts on the default benchmark's setup.
 DEFAULTS.update(benchmark_named(DEFAULT).setup_defaults)
@@ -179,9 +179,7 @@ class ResearchSessions:
         from harness.backends import NAMES, PROVIDERS
         if values['agent_cli'] not in NAMES:
             raise ValueError(f'agent_cli must be one of {NAMES}')
-        providers = ('openrouter', 'deepseek-api', 'deepseek-account', 'custom') if values['agent_cli'] == 'dsh' else (
-            'openrouter', 'claude-login', 'anthropic', 'custom')
-        providers = PROVIDERS.get(values['agent_cli'], providers)
+        providers = PROVIDERS.get(values['agent_cli'], ('openrouter', 'claude-login', 'anthropic', 'custom'))
         if values['agent_provider'] not in providers:
             raise ValueError('Invalid agent_provider')
         from services.controller.config import AGENT_EFFORTS
@@ -353,7 +351,7 @@ class ResearchSessions:
         """Agent CLI and provider; for claude-login, the dedicated account it bills."""
         cli, provider = config.get('agent_cli', 'codex'), config.get('agent_provider', 'openrouter')
         result = {'cli': cli, 'provider': provider if cli != 'codex' else None, 'account': None,
-                  'effort': config.get('agent_effort', 'xhigh')}
+                  'effort': config.get('agent_effort', 'high')}
         if cli == 'claude' and provider == 'claude-login':
             login = read_json(directory/'agent-login.json')  # Written at deploy; identity only.
             if login:

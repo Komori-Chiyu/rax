@@ -64,10 +64,12 @@ LIBERO-PRO's perturbations are **layout collections** of the same task, not sepa
 | 4 | formal | language: LIBERO-PRO's language perturbation, a paraphrased instruction |
 | 5 | formal | task: LIBERO-PRO's task perturbation, a new goal in the same scene (agent formal only) |
 | 6 | exploration | swap exploration, for the [second stage](#optional-second-stage-adapting-to-the-swap-perturbation): fresh resets of the swap BDDL, `env.seed(2000 + i)` |
+| 7 | exploration | paired ASPIRE `libero_goal_0` pilot, swap BDDL, development seeds 51–55 |
+| 8 | formal | paired ASPIRE `libero_goal_0` pilot, same swap BDDL, held-out seeds 1–5 |
 
 LIBERO-PRO's environment perturbation was never released and has no collection.
 
-A session explores collection 0 and plays its formal on `formal_eval_seed` (default 1). The
+By default a session explores collection 0 and plays its formal on `formal_eval_seed` (default 1). The
 frozen bundle of a finished session is scored on other collections by post-hoc formal batches,
 in parallel:
 
@@ -84,19 +86,28 @@ Collection 5 is therefore accepted only with agent formal, whose copies read the
 instruction. `TASK.md` says that formal plays layouts the agent has not seen and that they may
 swap objects (an object where another usually stands, or on top of another), so a controller
 locates every object from its observations. It never names the collection a batch plays.
-Exploration plays fresh layouts of the original task only, so it never shows a swapped layout.
+Collection 0 explores the original task. Collections 6 and 7 explore swap layouts.
 
-- **Episode start** is the public evaluation runners' (openvla-oft `run_libero_eval.py`, openpi
+- **Episode start for collections 0–6** is the public evaluation runners' (openvla-oft `run_libero_eval.py`, openpi
   `examples/libero`): `env.seed`, `env.reset()`, `set_init_state` of the official state (formal),
   then 10 no-op steps `[0, 0, 0, 0, 0, 0, -1]` for objects to settle. A formal layout is
   reproduced exactly (`services/libero_pro/checks.py --determinism`).
-- **Step limits** are the runners' per-suite limits: spatial 220, object 280, goal 300 and
+- **Step limits for collections 0–6** are the runners' per-suite limits: spatial 220, object 280, goal 300 and
   libero_10 520 control steps. The episode ends at once when `env.step` reports done, which
   in LIBERO means the BDDL goal holds. The official evaluation is synchronous already, so
   there is no timing deviation. Each episode's wall-clock limit is 600 s plus 5 s per control
   step.
 - **Scoring** is binary (`native_score` 1.0 or 0.0, `graded_score=False`), reported per task and
   collection. A suite's success rate is the mean over its ten tasks.
+
+The paired pilot (collections 7 and 8) gives the drawer task 1,000 public control steps at
+20 Hz and renders both native cameras at 800×512. Prepare its private reset file once with
+`scripts/prepare_libero_aspire_drawer_states.py --output "$LIBERO_PRO_DATA/aspire_goal_swap/seeded_initial_states.json"`
+in the original ASPIRE LIBERO environment. The script runs the historical seeded adapter,
+including its ten joint-position settling steps, for each of the ten seeds. At reset RAX
+checks the task BDDL and each state's SHA-256, restores the recorded MuJoCo time, joint
+positions and velocities, and starts its normal 7-D OSC controller at public step zero.
+The native index into the 50 released init states is unused for this pilot.
 
 **Instruction.** The public runners take the instruction from the BDDL file name
 (`grab_language_from_filename`). As a result, the language perturbation never reaches the
@@ -110,9 +121,25 @@ the LIBERO-PRO paper's; results on collections 1 to 3 are.
 | Tool | Official counterpart |
 | --- | --- |
 | `libero_step` | rows of the official 7-D action, robosuite OSC_POSE with `control_delta`: `[dx, dy, dz, drx, dry, drz, gripper]` in [-1, 1]. An input of 1.0 moves 0.05 m or turns 0.5 rad (world frame, axis-angle); the gripper value -1 opens and +1 closes. 1 to 100 rows per call at 20 Hz; the call stops when the episode ends. Rows outside [-1, 1] are rejected before acting (robosuite would clip them) |
-| `libero_observe` | the cameras the runners use, `agentview` and `robot0_eye_in_hand`, at 256x256, flipped upright (robosuite renders OpenGL-style). Also the runners' 8-D state (end-effector position, axis-angle orientation, two finger positions) and the instruction. In the `rgbd` profile, also depth (`camera_depths`, through robosuite's `get_real_depth_map`) and world-frame calibration |
+| `libero_observe` | the cameras the runners use, `agentview` and `robot0_eye_in_hand`, at 256×256 for original collections or 800×512 for paired swap collections 7 and 8 (width × height), flipped upright (robosuite renders OpenGL-style). Also the runners' 8-D state (end-effector position, axis-angle orientation, two finger positions) and the instruction. In the `rgbd` profile, also depth (`camera_depths`, through robosuite's `get_real_depth_map`) and world-frame calibration |
 | `libero_pixel_to_position` | depth back-projection of 1 to 32 pixels into world-frame points (`rgbd` only) |
 | `libero_status` | layouts, cameras, instruction, limits, and the action and state layouts |
+| `libero_segment` (opt-in) | SAM3 text-conditioned segmentation of one current RGB view during exploration, rehearsal or formal execution |
+
+Enable the segmentation tool with `--sam3 on` when preparing a LIBERO configuration. Set
+`RAX_SAM3_ENDPOINT` on the launcher to the operator's full HTTP(S) segmentation URL
+(for example `http://127.0.0.1:8114/segment`). SAM3 works with either observation profile
+and can be paired with `--external-perception off` to disable Gemini. The broker sends
+only the selected camera's upright RGB PNG and the supplied text. Network access stays
+on the operator side. The service accepts `{image_base64, text_prompt}` and returns
+`results` containing `shape`, raw 0/1 bytes in `mask_base64`, `box` and `score`.
+
+A controller calls `ctx.call("libero_segment", camera="agentview", observation_step_id=step_id,
+text="red cup")` after observing. The first MCP content item contains JSON with
+`width`, `height` and a list of `masks`. Each entry gives `confidence`, pixel
+`box_xyxy`, `area_pixels`, and the `content_index` of its binary PNG (255 foreground)
+in the same reply. An empty list is a successful query with no matching predictions.
+The tool uses the camera image for the current step and leaves physics unchanged.
 
 There is no motion planner and no hold tool: LIBERO's only idle row is the runners' wait row,
 and a zero row targets the measured pose. The public VLA runners rotate images by 180 degrees

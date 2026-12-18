@@ -18,7 +18,7 @@ class ServeConfig:
     gpu_memory_utilization: float = 0.90
     port: int = 8000
     host: str = '0.0.0.0'
-    reasoning_effort: int = 100
+    reasoning_effort: int = 75  # DeepSeek V4.1 Flash 1017 high
     enforce_eager: bool = True
     compilation_config: dict | None = None
     speculative_config: dict | None = None

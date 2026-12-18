@@ -78,6 +78,9 @@ class Contract:
     # exploration has no bundle tools.
     bundle_tools: bool = True
     external_perception: bool = True
+    sam3: bool = False
+    matched_development: bool = False
+    selectable_probe_seeds: bool = False
 
     def __post_init__(self):
         if self.benchmark not in BENCHMARKS:
@@ -95,18 +98,22 @@ class Contract:
             raise ValueError('Subagents are exploration-only')
         if type(self.bundle_tools) is not bool:
             raise ValueError('bundle_tools must be a boolean')
+        if type(self.sam3) is not bool or (self.sam3 and 'sam3' not in self.bench.robot):
+            raise ValueError('sam3 must be a boolean and is supported only for LIBERO-PRO')
         if type(self.external_perception) is not bool:
             raise ValueError('external_perception must be a boolean')
 
     @classmethod
     def from_config(cls, config, *, isolated=False):
+        from services.controller.fair_campaign import enabled, selectable_probes
         return cls('isolated' if isolated else 'exploration',
                    getattr(config, 'observation_profile', 'rgbd'),
                    1 if isolated else getattr(config, 'exploration_envs', 1),
                    0 if isolated else getattr(config, 'subagents', 0),
                    getattr(config, 'benchmark', DEFAULT),
                    isolated or not getattr(config, 'agent_formal', False),
-                   getattr(config, 'external_perception', True))
+                   getattr(config, 'external_perception', True), getattr(config, 'sam3', False),
+                   enabled(config), selectable_probes(config))
 
     @property
     def subagent_cap(self):
@@ -124,6 +131,8 @@ class Contract:
     @property
     def robot_names(self):
         tools = self.bench.robot_tools
+        if not self.sam3:
+            tools = tools - {self.bench.robot.get('sam3')}
         return tools if self.observation.geometry else tools - self.bench.geometry_tools
 
     @property
@@ -139,6 +148,8 @@ class Contract:
             name = tool['name']
             if name not in allowed:
                 continue
+            if name == 'evaluate' and not self.bench.live_success_check:
+                tool['description'] = 'Read the task outcome when the episode ends.'
             if name in scoped and self.environments > 1:
                 schema = tool['inputSchema']
                 schema.setdefault('properties', {})['env_id'] = {
@@ -204,6 +215,12 @@ class Contract:
         manifest = {'mode': MODE, 'phase': self.phase, 'observation_profile': self.observation_profile,
                     'exploration_envs': self.environments, 'subagents': self.subagent_cap, 'robot_tools': sorted(self.robot_names),
                     'gemini': self.external_perception, 'benchmark': self.benchmark}
+        if self.sam3:
+            manifest['sam3'] = True
+        if self.matched_development and self.phase == 'exploration':
+            manifest['matched_development'] = True
+            if self.selectable_probe_seeds:
+                manifest['selectable_probe_seeds'] = True
         return manifest
 
 def observation_for(service):

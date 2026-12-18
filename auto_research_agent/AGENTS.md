@@ -11,6 +11,8 @@ handle the rest.
 Those later episodes are what counts: each is one live attempt on a new layout, with no
 reset or retry, scored with partial credit as `TASK.md` Scoring describes.
 {% endif %}
+{% elif matched_development %}
+Build an autonomous controller for the instruction in `TASK.md`. The selected program runs alone on the held-out scenes.
 {% else %}
 Your goal is an autonomous controller that completes the configured robot task without
 live intervention: satisfy every condition in `TASK.md`. Solve the task by hand first to
@@ -18,6 +20,28 @@ learn what the controller must do. The final evaluation is the formal batch: you
 submitted code run alone on held-out layouts.
 {% endif %}
 
+{% if matched_development %}
+## Matched development
+
+Read `TASK.md`, `MCP_SESSION.md` and any saved `memory/PROGRESS.md`, then call `status`.
+Use `start_episode(kind="observe")` to inspect scenes with zero robot actions, up to 15 episodes.
+{% if selectable_probe_seeds %}
+Use `start_episode(kind="physical")` to test motion in up to eight separate episodes. Either kind
+accepts an optional integer `seed` from 51 through 55. Omitting it uses the next seed in that
+kind's round-robin schedule. Use [manual-robot-control](.agents/skills/manual-robot-control/SKILL.md) for robot feedback
+{% else %}
+Use `start_episode(kind="physical")` to test motion in up to six separate episodes. The host assigns
+each scene. Use [manual-robot-control](.agents/skills/manual-robot-control/SKILL.md) for robot feedback
+{% endif %}
+and [autonomous-control](.agents/skills/autonomous-control/SKILL.md) for the Python controller interface.
+
+Put `controller.py:main(ctx)` and its dependencies under `code/<project>/`. Call `register` to freeze
+that directory. Call `rehearse` on the returned bundle to score it independently on all five common
+development scenes. Review the returned outcomes before revising the next candidate. You have up to
+three candidate registrations. Submit immediately after five native successes on a candidate, or
+score three candidates and submit the one with most successes. A tie selects the earliest registered
+candidate. Then end your turn so the frozen controller can run on the held-out scenes.
+{% else %}
 ## Start here
 
 Read `TASK.md`, then any existing `memory/PROGRESS.md` and `memory/INDEX.md`, and call
@@ -72,7 +96,7 @@ later session on this task with new layouts.
 {% else %}
    Control the robot directly through the MCP
 {% endif %}
-   tools, and confirm success with `evaluate` or native `task_complete: true` before
+   tools, and confirm success with {{ '`evaluate` or native ' if live_success_check else 'the final ' }}`task_complete: true` before
    automating.
 {% if agent_formal %}
 2. **Automate what you did.** Read
@@ -87,8 +111,12 @@ later session on this task with new layouts.
    observation-driven control, test functions and full scripts in exploration, inspect
    feedback, and debug.
 {% endif %}
+{% if external_perception %}
    Prefer simple motion functions and heuristics. Use
    [gemini](.agents/skills/gemini/SKILL.md) for visual and spatial perception.
+{% else %}
+   Use the RGB images and measured robot state to build and test your motion functions.
+{% endif %}
 {% if agent_formal %}
 3. **Practise with your controller.** Put the controller under
    `code/<project>/`. In each new episode, run it on the new layout, watch
@@ -179,16 +207,20 @@ to close it when done.
 Layouts differ between episodes and objects move during interaction: reacquire scene
 geometry rather than assuming the first layout or earlier object poses persist.
 
-{% if agent_formal %}
+{% if external_perception and agent_formal %}
 Gemini spending has no limit; each call reports its cost (see the gemini skill).
-{% else %}
+{% elif external_perception %}
 Each rehearsal uses one exploration episode. Gemini spending has no limit; each call
 reports its cost (see the gemini skill).
+{% elif not agent_formal %}
+Each rehearsal uses one exploration episode.
 {% endif %}
 
 Ordinary Python uses `from api.runtime import Context`; `ctx.call(tool, **arguments)`
 calls an MCP tool. Follow autonomous-control for development scripts and the
 controller.
+
+{% endif %}
 
 ## Workspace and artifacts
 

@@ -67,13 +67,13 @@ def configuration():
     return ServeConfig.load(PROJECT/'configs/serving/deepseek-v41-flash-1017.json')
 
 
-def test_model_and_container_are_immutable_and_reasoning_is_maximal():
+def test_model_and_container_are_immutable_and_reasoning_is_high():
     config = configuration()
     command = config.arguments('/weights')
     assert command[:2] == ['--model', '/weights']
     assert command.count('--model') == 1
     assert json.loads(command[command.index('--default-chat-template-kwargs')+1]) == {
-        'thinking': True, 'reasoning_effort': 100}
+        'thinking': True, 'reasoning_effort': 75}
     assert '--language-model-only' not in command
     with pytest.raises(ValueError, match='commit'):
         replace(config, revision='main')
@@ -104,7 +104,7 @@ def test_tuning_options_keep_real_verification_and_maximum_reasoning():
     command = config.arguments('/weights')
     assert '--enforce-eager' not in command
     assert json.loads(command[command.index('--speculative-config')+1])['method'] == 'dspark'
-    assert json.loads(command[command.index('--default-chat-template-kwargs')+1])['reasoning_effort'] == 100
+    assert json.loads(command[command.index('--default-chat-template-kwargs')+1])['reasoning_effort'] == 75
     with pytest.raises(ValueError, match='Synthetic'):
         replace(config,speculative_config={'rejection_sample_method':'synthetic'})
     with pytest.raises(ValueError, match='enforce_eager'):
@@ -117,7 +117,7 @@ def test_stream_benchmark_uses_token_usage_with_batched_speculative_chunks():
     class Client:
         def request(self, path, payload):
             assert payload['thinking']['type'] == 'adaptive'
-            assert payload['output_config']['effort'] == 'max'
+            assert payload['output_config']['effort'] == 'high'
             events = [
                 {'type':'message_start','message':{'usage':{'input_tokens':25,'output_tokens':0}}},
                 {'type':'content_block_start','content_block':{'type':'thinking'}},
@@ -125,7 +125,7 @@ def test_stream_benchmark_uses_token_usage_with_batched_speculative_chunks():
                 {'type':'message_delta','usage':{'output_tokens':7},'delta':{'stop_reason':'end_turn'}},
                 {'type':'message_stop'}]
             return io.BytesIO(''.join('data: '+json.dumps(e)+'\n\n' for e in events).encode())
-    result = measure(Client(),{'thinking':{'type':'adaptive'},'output_config':{'effort':'max'}},concurrency=2)
+    result = measure(Client(),{'thinking':{'type':'adaptive'},'output_config':{'effort':'high'}},concurrency=2)
     assert result['total_output_tokens'] == 14
     assert all(row['output_tokens']==7 for row in result['requests'])
 
@@ -206,7 +206,7 @@ def test_smoke_verifies_tools_roundtrip_vision_and_complete_thinking_stream(tmp_
         server.server_close()
         thread.join()
     assert all(result[name] for name in ('tool_call', 'tool_result', 'vision', 'streaming', 'thinking_blocks'))
-    assert all(body['output_config']['effort'] == 'max' for body in seen)
+    assert all(body['output_config']['effort'] == 'high' for body in seen)
     assert all(body['thinking']['type'] == 'adaptive' for body in seen)
 
 

@@ -396,3 +396,36 @@ The [agent harness guide](https://github.com/robot-agent-exploration/rax/blob/ma
 covers installation, OpenRouter, vendor API keys, account login and compatible
 endpoints. Pass credentials to the launcher with `--agent-key-file` for API
 access or `--agent-auth-home` for account access.
+
+For a DeepSeek-compatible HTTPS Chat Completions endpoint, prepare the session
+with `--agent-cli dsh --agent-provider custom-chat`. Pass `--agent-base-url`
+(the base ending in `/v1`), `--agent-model` (the exact model ID) and
+`--agent-key-file` (a private file) to the launcher. The adapter uses a
+65,536-token client context and defaults to 8,192 output tokens per agent call.
+To choose another cap from 1 to 24,576, export
+`RAX_DSH_CHAT_MAX_OUTPUT_TOKENS=16384` in the operator's environment, using
+the desired value on launch and on each top-level resume.
+The adapter starts compaction at 32,768 tokens of estimated context use and
+leaves 4,096 tokens of headroom. For a gateway whose token counts differ from
+the client's estimates, set `RAX_DSH_CHAT_CONTEXT_TOKENS` to a client
+accounting window from 65,536 to 131,072. The absolute compaction threshold
+and amount of recent history retained stay fixed for the selected output cap.
+`RAX_DSH_CHAT_SUMMARY_TOKENS` sets the per-summary output cap from 1 to the
+selected agent output cap. Its default is the smaller of 4,096 and that cap.
+Export these settings on launch and top-level resume.
+
+To let the gateway choose response length for both agent and summary requests,
+set `RAX_DSH_CHAT_MAX_OUTPUT_TOKENS=provider-default`. The transport omits
+output-length fields on the configured Chat Completions endpoint. DSH reserves
+16,384 tokens internally for context accounting in this mode. The request audit
+records `output_limit_mode: "provider-default"` and an empty
+`output_limit_fields` list. The gateway's own limits still apply.
+The DSH `custom` provider uses Anthropic Messages.
+
+On hosts that use Docker for isolation, set `RAX_WORKER_IMAGE` to a local
+image ID (`sha256:…`) or a repository digest. DSH runs shell commands in
+disposable offline containers and keeps its model client on the host.
+The image must supply `/bin/bash`, `/usr/bin/timeout` and a Python
+interpreter and system libraries compatible with the host Python environment.
+Each command can write the agent workspace and read the published recordings
+and configured references. Robot calls go through the session's Unix socket.

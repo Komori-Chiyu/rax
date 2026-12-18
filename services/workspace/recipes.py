@@ -21,6 +21,7 @@ SKILL_LAYERS = ('task', 'coordination', 'perception/common', 'perception/{percep
 
 # Skills a setup does not use.
 COMMON_OMISSIONS = (
+    SkillRule('gemini', lambda s: not s.contract.external_perception),
     # Single-environment sessions have no env_id routing.
     SkillRule('multi-env-exploration', lambda s: s.contract.environments == 1),
     SkillRule('multi-agent-exploration', lambda s: not s.contract.subagent_cap),

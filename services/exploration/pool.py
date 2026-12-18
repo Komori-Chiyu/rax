@@ -41,6 +41,8 @@ class Worker:
         environment = {k: v for k, v in os.environ.items()
                        if not k.startswith(('RAX_', 'OPENROUTER_', 'OPENAI_'))
                        and not k.endswith(('API_KEY', 'ACCESS_TOKEN'))}
+        if config.get('sam3'):
+            environment['RAX_SAM3_ENDPOINT'] = os.environ['RAX_SAM3_ENDPOINT']
         project = Path(__file__).resolve().parents[2]
         self.log = (root / 'worker.log').open('ab')
         try:

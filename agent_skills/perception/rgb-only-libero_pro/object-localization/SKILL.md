@@ -16,7 +16,7 @@ The state's end-effector position is the point between the fingertips (see
 ## Find the target
 
 - Use `{{ robot.overview_camera }}` for the overview: where the target is relative to the gripper,
-  the table edges and other objects. Images are 256x256 and upright.
+  the table edges and other objects. Images are {{ robot.image_size }} and upright.
 - Learn how the image maps to the world: move the empty gripper a small, known
   displacement at a safe height and see how it moves in a fresh image. Do not assume
   image axes equal world axes.

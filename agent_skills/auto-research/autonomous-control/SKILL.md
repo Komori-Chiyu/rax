@@ -39,8 +39,10 @@ one episode's actions.
 
 - Hard-code reusable motion functions and decision rules using MCP calls{% if robot.plan %},
   including `{{ robot.plan }}`,{% endif %} when suitable.
+{% if external_perception %}
 - Use Gemini when simple perception rules are insufficient. Write your own
   prompts and response-processing code; see the [gemini skill](../gemini/SKILL.md).
+{% endif %}
 - Practise and debug functions within the same exploration episode, using direct
   robot calls to rearrange objects into the test conditions you need rather than
 {% if agent_formal %}
@@ -101,6 +103,9 @@ handle the rest. Make that supervision quick:
 that fails. `code/<project>/README.md` says how to run each step from ordinary Python
 and its preconditions; write the {% if carries_handoff %}handoff and tips as transfer-handoff and
 experience-memory describe{% else %}tips as experience-memory describes{% endif %}.
+{% elif matched_development %}
+Use read-only episodes to study visual variability. Test robot motion only in physical episodes.
+Compare controller revisions through their five-scene development reports in registration order.
 {% else %}
 Use all exploration episodes for development and robustness tests, not just enough
 to obtain one success. Layouts vary between episodes; reacquire objects and adapt
@@ -145,7 +150,7 @@ the same in exploration, rehearsals and the formal batch:
 def main(ctx):
     reply = ctx.call("{{ robot.observe }}")
     # Your observation–decision–action loop:
-    # ctx.call("libero_step", actions=action_rows)  # official rows: position and rotation deltas, gripper
+    # ctx.call("{{ robot.step }}", actions=action_rows)  # {{ robot.get('action_summary', 'official rows: position and rotation deltas, gripper') }}
 ```
 
 Only the development wrapper opens the context:
@@ -187,7 +192,7 @@ Submitted `main(ctx)` and its helpers use the supplied context unchanged, passin
 {% endif %}
 `Context()` connects to the same MCP endpoint as you do. Your function can send
 chosen official action rows, or repeatedly observe, choose rows and inspect feedback
-using heuristics or Gemini.
+using {{ 'heuristics or Gemini' if external_perception else 'your visual and motion checks' }}.
 Return whenever you want to inspect images and choose new actions yourself. The
 scene retains the script's actions; returning or closing the connection does not
 reset or finish the episode.
@@ -227,7 +232,12 @@ a saved log.
 
 Put `main(ctx)` in `controller.py`, with all required modules and data files in its
 source directory. `register(source="code/reach")` freezes that directory.
-{% if multi_env %}
+{% if matched_development %}
+`rehearse(bundle=...)` closes a live interactive episode and runs five fresh sandboxes on the common
+development scenes. After a perfect five successes, submit that candidate. Otherwise score three
+candidates, then submit the highest success count, earliest registration on a tie. Each candidate
+has its own five scored episodes, independent of the observation and physical budgets.
+{% elif multi_env %}
 `rehearse(bundle=...)` closes all live exploration environments and runs the frozen
 controller alone, as a fresh process, with one fresh environment. Wait for other
 workers and outstanding robot calls before invoking it.
@@ -236,7 +246,11 @@ workers and outstanding robot calls before invoking it.
 controller alone, as a fresh process, in a fresh episode. Wait for outstanding robot calls
 before invoking it.
 {% endif %}
-{% if wall_limit %}
+{% if matched_development %}
+The robot has a 1,000-step horizon in both development and evaluation. Check
+`status.episode_timeout_seconds` for this session's total wall-clock limit. A null value
+means the robot can wait between calls without consuming any of its action steps.
+{% elif wall_limit %}
 A rehearsal and each formal episode have the same wall limit
 (`status.episode_timeout_seconds`, startup included). Leave timing margin; formal
 episodes may run in parallel and slower. A timeout stops the controller, closes the
@@ -250,7 +264,7 @@ passed a rehearsal.
 {% endif %}
 
 Rehearsals and the formal batch pass `main` its context as the sole argument. This
-channel exposes robot and Gemini calls, not `start_episode`, `finish`, `register`, `rehearse` or
+channel exposes {{ 'robot and Gemini calls' if external_perception else 'robot calls' }}, not `start_episode`, `finish`, `register`, `rehearse` or
 `submit`. Rehearsals and the formal batch run with this workspace's path as the working
 directory and the project at its own path, e.g. `code/reach`, read-only.
 Use paths relative to `__file__` for bundled inputs. They receive only their own frames,

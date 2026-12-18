@@ -180,9 +180,12 @@ def test_deploy_copies_skills_rubric_and_confines_the_agent(tmp_path, monkeypatc
     workspace, published = deployed['workspace'].resolve(), (config.root/'published').resolve()
     assert filesystem[str(workspace)] == 'write' and filesystem[str(workspace/'.codex')] == 'read'
     assert filesystem[str(published)] == 'write' and filesystem[str(published/'runs')] == 'read'
-    assert any(filesystem.get(str(path.resolve())) == 'deny' for path in agent_host.repositories())
+    # A checkout with its Python runtime inside is hidden in parts to keep the interpreter usable.
+    for repository in agent_host.repositories():
+        sources = (repository / 'services').resolve()
+        assert any(filesystem.get(str(path)) == 'deny' for path in (sources, *sources.parents))
     assert filesystem[str(config.root.resolve().parent)] == 'deny'
-    assert settings['model_reasoning_effort'] == config.agent_effort == 'xhigh'
+    assert settings['model_reasoning_effort'] == config.agent_effort == 'high'
     # Otherwise Codex's own defaults (compaction included).
     assert not {'model_auto_compact_token_limit', 'model_auto_compact_token_limit_scope'} & set(settings)
     assert settings['model_providers']['session']['base_url'] == 'http://127.0.0.1:1'
@@ -694,12 +697,19 @@ def test_a_frontend_that_fails_to_start_reports_its_own_error(tmp_path, monkeypa
     config.root.mkdir(parents=True)
     deployed = {'configuration': tmp_path/'config.json', 'workspace': tmp_path}
     ended, sessions = [], []
+    monkeypatch.setenv('RAX_BUNDLE_EMPTY_PROC', '1')
+    image = 'sha256:' + '1' * 64
+    monkeypatch.setenv('RAX_WORKER_IMAGE', image)
+    monkeypatch.setenv('RAX_MODEL_KEY', 'fixture')
 
     class Frontend:
         returncode = None
 
         def __init__(self, args, *, stdout, **kwargs):
             sessions.append(kwargs.get('start_new_session'))
+            assert kwargs['env']['RAX_BUNDLE_EMPTY_PROC'] == '1'
+            assert kwargs['env']['RAX_WORKER_IMAGE'] == image
+            assert 'RAX_MODEL_KEY' not in kwargs['env']
             stdout.write(b"Traceback (most recent call last):\n  File \"frontend.py\"\n"
                          b"ValueError: A trial's saved configuration cannot change\n")
             if exits:

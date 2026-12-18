@@ -41,7 +41,7 @@ Test other uses, such as structured decisions, before relying on them.
 
 Ask for the pixel of a named, distinctive point on the target in each camera view.
 {% if camera_geometry %}
-Accept the point only when `libero_pixel_to_position` reports a small
+Accept the point only when `{{ robot.pixel }}` reports a small
 `depth_spread_m` and the other camera gives the same world-frame point.
 {% else %}
 Accept it only when the other camera marks the same physical feature.

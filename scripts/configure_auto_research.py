@@ -56,14 +56,16 @@ def arguments():
                         help='TASK.md: the public task definition, or add rules summarized from the official task code')
     parser.add_argument('--agent-cli', choices=('codex', 'claude', 'dsh', 'kimi'), default='codex',
                         help='Agent CLI backend')
-    parser.add_argument('--agent-provider', choices=('openrouter', 'claude-login', 'anthropic', 'custom', 'deepseek-api', 'deepseek-account', 'moonshot-api', 'kimi-account'), default='openrouter',
+    parser.add_argument('--agent-provider', choices=('openrouter', 'claude-login', 'anthropic', 'custom', 'custom-chat', 'deepseek-api', 'deepseek-account', 'moonshot-api', 'kimi-account'), default='openrouter',
                         help='Model provider for the selected native agent CLI')
-    parser.add_argument('--agent-effort', choices=AGENT_EFFORTS, default='xhigh',
+    parser.add_argument('--agent-effort', choices=AGENT_EFFORTS, default='high',
                         help='Model reasoning effort for the agent CLI')
     parser.add_argument('--external-perception', choices=('on', 'off'), default='on',
                         help='Expose the optional external Gemini perception tool')
     parser.add_argument('--sim-gpu', required=True, help='Simulator GPU ordinal or UUID (the agent has no GPU)')
     parser.add_argument('--episodes', type=int, default=5)
+    parser.add_argument('--sam3', choices=('on', 'off'), default='off',
+                        help='Expose text-conditioned segmentation of live LIBERO camera RGB')
     parser.add_argument('--observation-profile', choices=('rgbd', 'rgb-only'), default='rgbd')
     parser.add_argument('--write-handoff', choices=('off', 'on'), default='off',
                         help='Install the transfer-handoff skill (for source trials of adaptation)')
@@ -113,7 +115,7 @@ def main():
     if args.recording_gib < 1:
         parser.error('--recording-gib must be at least 1')
     apply_benchmark(parser, args)
-    episode_seconds = benchmark_named(args.benchmark).task_timeouts(args.task)['episode_seconds']
+    episode_seconds = benchmark_named(args.benchmark).task_timeouts(args.task, args.exploration_collection)['episode_seconds']
     devices = subprocess.check_output(['nvidia-smi', '--query-gpu=index,uuid', '--format=csv,noheader'], text=True)
     mapping = {}
     for line in devices.splitlines():
@@ -140,7 +142,7 @@ def main():
         task_rules=args.task_rules, agent_cli=args.agent_cli,
         agent_provider=args.agent_provider, agent_effort=args.agent_effort,
         external_perception=args.external_perception == 'on',
-        benchmark=args.benchmark)
+        benchmark=args.benchmark, sam3=args.sam3 == 'on')
     validate_layouts(config)
     # Fetch only official visual media before any model/episode starts; the agent works offline. Deployment converts the selected format to local images.
     benchmark_named(args.benchmark).fetch_demonstration(PROJECT/'runtime/reference-demos', args.task,

@@ -12,7 +12,7 @@ export function apply(ctx, config) {
   const endpoint = options().baseURL.replace(/\/+$/, '');
   const fetch = globalThis.fetch;
   // vLLM's Anthropic schema still requires the legacy budget field. Preserve
-  // native max effort and allow the full configured output window for thinking.
+  // the configured reasoning effort and allow the full configured output window for thinking.
   globalThis.fetch = (input, init) => {
     const url = String(input?.url ?? input);
     if ((url === `${endpoint}/v1/messages` || url === `${endpoint}/messages`) && init?.body) {

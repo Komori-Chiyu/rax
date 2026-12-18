@@ -63,9 +63,9 @@ def measure(client, payload, *, concurrency=1):
 
 
 def workloads(model):
-    """Same payloads, maximum reasoning, short/long robotics code and batching."""
+    """Same payloads, high reasoning, short/long robotics code and batching."""
     base = {'model': model, 'max_tokens': 512, 'temperature': 1.0, 'top_p': 0.95,
-            'thinking': {'type': 'adaptive'}, 'output_config': {'effort': 'max'}}
+            'thinking': {'type': 'adaptive'}, 'output_config': {'effort': 'high'}}
     question = ('Write a Python function for a robot to interpolate position and quaternion poses. '
                 'Handle quaternion sign, normalization and the nearly identical case. '
                 'Explain numerical edge cases and include tests.')

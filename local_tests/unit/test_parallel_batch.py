@@ -147,8 +147,11 @@ def test_a_fresh_batch_fingerprints_its_own_benchmarks_planner(tmp_path, monkeyp
     source, output = tmp_path/'source', tmp_path/'batch'
     source.mkdir()
     s = state(tmp_path)
-    s['configuration'].update(benchmark=benchmark, task=BENCHMARKS[benchmark].task_names()[0], eval_seed=0,
-                              formal_eval_seed=1)
+    bench = BENCHMARKS[benchmark]
+    s['configuration'].update(benchmark=benchmark, task=bench.task_names()[0], eval_seed=0,
+                              formal_eval_seed=1, demonstration_context='none', external_perception=False)
+    if 'observation_profile' in bench.setup_defaults:
+        s['configuration']['observation_profile'] = bench.setup_defaults['observation_profile']
     s['bundles'] = {'bundle': {'directory': 'bundle', 'sha256': 'frozen'}}
     (source/'state.json').write_text(json.dumps(s))
     monkeypatch.setattr(module, 'verify', lambda *a: None)

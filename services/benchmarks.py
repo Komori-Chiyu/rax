@@ -12,7 +12,7 @@ import importlib
 
 DEFAULT = 'libero_pro'  # Configurations and manifests without a benchmark field.
 
-LIBERO_PRO_TOOLS = frozenset({'libero_status', 'libero_observe', 'libero_step', 'libero_pixel_to_position'})
+LIBERO_PRO_TOOLS = frozenset({'libero_status', 'libero_observe', 'libero_step', 'libero_pixel_to_position', 'libero_segment'})
 
 
 @dataclass(frozen=True, eq=False)  # Identity: entries are singletons with dict fields.
@@ -34,6 +34,7 @@ class Benchmark:
     # Words shared workspace sources use for the simulated robot instead of branching on it.
     robot: dict = field(default_factory=dict)
     partial_credit: bool = False    # Episodes are scored with partial credit, which workspaces may name.
+    live_success_check: bool = True # The agent can request the task predicate during an active episode.
     # Formal episodes earn a graded native score (partial credit in the average); False: each
     # episode succeeds or fails and the result is the share of successes.
     graded_score: bool = True
@@ -76,11 +77,13 @@ class Benchmark:
     def definitions(self):
         return [t for t in self._hooks().tool_definitions() if t['name'] in self.robot_tools]
 
-    def robot_facts(self, task=None):
-        """The robot words for one task: the entry's, with the adapter's optional per-task
-        overrides (``task_robot(task)``), e.g. a task's own overview camera."""
-        hook = getattr(self._hooks(), 'task_robot', None) if task else None
-        return {**self.robot, **(hook(task) if hook else {})}
+    def robot_facts(self, task=None, *, collection=None):
+        """Robot facts plus optional per-task and per-collection adapter overrides."""
+        adapter = self._hooks()
+        task_hook = getattr(adapter, 'task_robot', None) if task else None
+        collection_hook = getattr(adapter, 'collection_robot', None) if collection is not None else None
+        return {**self.robot, **(task_hook(task) if task_hook else {}),
+                **(collection_hook(collection) if collection_hook else {})}
 
     def apply_fixed(self, values):
         """values with this benchmark's fixed setup fields."""
@@ -122,8 +125,9 @@ BENCHMARKS = {
         simulator_modules=('services.libero_pro.server',), startup_seconds=300,
         # LIBERO's official control: 7-D OSC_POSE delta rows at 20 Hz, no motion planner ('plan' empty).
         robot={'benchmark': 'LIBERO-PRO', 'status': 'libero_status', 'observe': 'libero_observe',
-               'step': 'libero_step', 'plan': '', 'pixel': 'libero_pixel_to_position',
-               'hz': 20,
+               'step': 'libero_step', 'plan': '', 'pixel': 'libero_pixel_to_position', 'sam3': 'libero_segment',
+               'hz': 20, 'fair_campaign_collections': ((9, 10), (11, 12), (13, 14), (15, 16)),
+               'selectable_probe_collections': ((13, 14), (15, 16)),
                'overview_camera': 'agentview', 'overview': 'third-person',
                'cameras': ('agentview', 'robot0_eye_in_hand'),
                'arms': 'single', 'wrist_images': '`robot0_eye_in_hand`',
@@ -131,7 +135,7 @@ BENCHMARKS = {
                'tracking_skill': 'robot-interface'},
         graded_score=False, method_skills=True,
         planner_files=('services/libero_pro/session.py', 'services/simulator/protocol.py'),
-        vocabulary=r'libero_|\blibero\b|robosuite|\bagentview\b|eye_in_hand',
+        vocabulary=r'libero_|\blibero\b|\bagentview\b',
         task_nouns=(r'\b(bowls?|plates?|ramekins?|cookie ?box|cabinets?|drawers?|stoves?|basket|alphabet soup|'
                     r'cream cheese|salad dressing|bbq sauce|ketchup|tomato sauce|butter|milk|chocolate pudding|'
                     r'orange juice|wine bottle|rack|mugs?|moka pots?|microwave|caddy|book)\b'),

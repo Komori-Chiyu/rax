@@ -6,7 +6,7 @@
   "tensor_parallel_size": 4,
   "max_model_len": 1048576,
   "max_num_seqs": 64,
-  "reasoning_effort": 100,
+  "reasoning_effort": 75,
   "enforce_eager": false,
   "compilation_config": {
     "cudagraph_mode": "FULL_AND_PIECEWISE",

@@ -83,6 +83,11 @@ def _exists(path):
         return False
 
 
+def private_paths():
+    return [Path(name).expanduser().resolve(strict=True) for name in
+            os.environ.get('RAX_PRIVATE_PATHS', '').split(os.pathsep) if name]
+
+
 def hidden_paths(root, *, carved=False, kept=()):
     """What the agent's commands must not read: the repository, the assets, checkouts and
     runtime it links to (except the Python environments), every session's directory (the
@@ -99,10 +104,12 @@ def hidden_paths(root, *, carved=False, kept=()):
                                if _exists(path))]
     outermost = [path for path in resolved if not any(path != other and path.is_relative_to(other)
                                                       for other in resolved)]
-    if not carved:
-        return outermost
-    kept = [*reexposed_paths(), *(Path(path).resolve() for path in kept)]
-    return [part for path in outermost for part in carve(path, kept)]
+    if carved:
+        kept = [*reexposed_paths(), *(Path(path).resolve() for path in kept)]
+        outermost = [part for path in outermost for part in carve(path, kept)]
+    # Editable simulator installs and reference solutions can live outside the checkout.
+    # Keep these explicit exclusions even if an enclosing runtime envs directory is readable.
+    return list(dict.fromkeys([*outermost, *private_paths()]))
 
 
 def carve(path, kept):

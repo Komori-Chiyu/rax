@@ -97,7 +97,7 @@ class Adapter:
                 rows += [{'insert': [{'id': 'rax-private',
                     'name': str(HERE.parent/'deepseek_cli/private_provider.mjs'),
                     'config': {'baseURL': 'http://rax-model.invalid/v1', 'thinking': 'enabled',
-                               'reasoningEffort': 'max'}}]}]
+                               'reasoningEffort': config.agent_effort}}]}]
                 next(row for row in rows if row.get('id') == 'agent-default-model')['config']['provider'] = 'rax-private'
             for row in rows:
                 for plugin in row.get('insert', []):

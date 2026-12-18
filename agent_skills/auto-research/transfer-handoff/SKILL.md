@@ -36,7 +36,7 @@ example reach, grasp, lift, carry, place, push or release):
   each move.
 - **Motion plan**: the ordered moves, each relative to something observed (for
   example "\<distance> above \<observed feature>, \<orientation>"), with the arm, the tool
-  that executes it (`libero_step` rows), the gripper orientation and opening, the
+  that executes it (`{{ robot.step }}` rows), the gripper orientation and opening, the
   approach and retreat directions, and the step sizes that worked.
 - **Parameters**: each value with its unit, what it is measured from, the range you
   tried and which value worked.

@@ -12,6 +12,12 @@ official LIBERO layouts and, by post-hoc formal batches, under each perturbation
   perturbation release: 2 swap (objects exchange initial regions), 3 object (object appearance and
   size variants), 4 language (paraphrased instruction), 5 task (a new goal in the same scene).
 
+- Collections 7/8 are the paired ASPIRE drawer pilot: post-settle snapshots of seeded swap resets,
+  seeds 51–55 for development and seeds 1–5 for evaluation. They are specific to Goal 0.
+
+Collections 9/10 (swap) and 11/12 (task) pair the same procedural seeds across all 40 base tasks.
+Collections 13/14 (swap) and 15/16 (task) use the serial campaign's 2,000-step episodes.
+
 The environment perturbation was never released and has no collection.
 """
 
@@ -26,22 +32,55 @@ SWAP_COLLECTION, OBJECT_COLLECTION, LANGUAGE_COLLECTION, TASK_COLLECTION = 2, 3,
 # Optional second stage (adaptation to the swap perturbation): exploration on fresh seeded layouts of
 # the swap BDDL, never its official init states, which formal collection 2 holds out.
 SWAP_EXPLORATION_COLLECTION = 6
+ASPIRE_SWAP_EXPLORATION_COLLECTION, ASPIRE_SWAP_FORMAL_COLLECTION = 7, 8
+ASPIRE_SWAP_COLLECTIONS = (ASPIRE_SWAP_EXPLORATION_COLLECTION, ASPIRE_SWAP_FORMAL_COLLECTION)
+ASPIRE_SEEDS = {ASPIRE_SWAP_EXPLORATION_COLLECTION: range(51, 56), ASPIRE_SWAP_FORMAL_COLLECTION: range(1, 6)}
+ASPIRE_TASK = "libero_goal_0"
+ASPIRE_SNAPSHOT_SCHEMA = "rax_aspire_goal_swap_reset_v1"
+ASPIRE_CAMERA_SIZE = (800, 512)  # width, height
+ASPIRE_HORIZON = 1000
+FAIR_SWAP_DEVELOPMENT, FAIR_SWAP_FORMAL = 9, 10
+FAIR_TASK_DEVELOPMENT, FAIR_TASK_FORMAL = 11, 12
+SERIAL_SWAP_DEVELOPMENT, SERIAL_SWAP_FORMAL = 13, 14
+SERIAL_TASK_DEVELOPMENT, SERIAL_TASK_FORMAL = 15, 16
+SERIAL_PAIRS = {SERIAL_SWAP_DEVELOPMENT: SERIAL_SWAP_FORMAL, SERIAL_TASK_DEVELOPMENT: SERIAL_TASK_FORMAL}
+SERIAL_COLLECTIONS = (*SERIAL_PAIRS, *SERIAL_PAIRS.values())
+SERIAL_HORIZON = 2000
+SERIAL_SNAPSHOT_SCHEMA = "rax_libero_paired_reset_v2"
+FAIR_PAIRS = {FAIR_SWAP_DEVELOPMENT: FAIR_SWAP_FORMAL, FAIR_TASK_DEVELOPMENT: FAIR_TASK_FORMAL, **SERIAL_PAIRS}
+FAIR_VARIANTS = {FAIR_SWAP_DEVELOPMENT: "swap", FAIR_SWAP_FORMAL: "swap",
+                 FAIR_TASK_DEVELOPMENT: "task", FAIR_TASK_FORMAL: "task",
+                 SERIAL_SWAP_DEVELOPMENT: "swap", SERIAL_SWAP_FORMAL: "swap",
+                 SERIAL_TASK_DEVELOPMENT: "task", SERIAL_TASK_FORMAL: "task"}
+FAIR_SNAPSHOT_SCHEMA = "rax_libero_paired_reset_v1"
+PAIRED_COLLECTIONS = (*ASPIRE_SWAP_COLLECTIONS, *FAIR_VARIANTS)
+DEVELOPMENT_SEEDS = range(51, 56)
+HELDOUT_SEEDS = range(1, 6)
 # Formal collection -> suffix of the official suite directory (bddl_files/<suite><suffix>).
 COLLECTION_SUFFIX = {OFFICIAL_COLLECTION: "", SWAP_COLLECTION: "_swap", OBJECT_COLLECTION: "_object",
                      LANGUAGE_COLLECTION: "_lan", TASK_COLLECTION: "_task"}
 COLLECTION_NAMES = {EXPLORATION_COLLECTION: "exploration", OFFICIAL_COLLECTION: "official",
                     SWAP_COLLECTION: "swap", OBJECT_COLLECTION: "object", LANGUAGE_COLLECTION: "language",
-                    TASK_COLLECTION: "task", SWAP_EXPLORATION_COLLECTION: "swap exploration"}
+                    TASK_COLLECTION: "task", SWAP_EXPLORATION_COLLECTION: "swap exploration",
+                    ASPIRE_SWAP_EXPLORATION_COLLECTION: "paired swap exploration",
+                    ASPIRE_SWAP_FORMAL_COLLECTION: "paired swap evaluation",
+                    FAIR_SWAP_DEVELOPMENT: "swap development", FAIR_SWAP_FORMAL: "swap evaluation",
+                    FAIR_TASK_DEVELOPMENT: "task development", FAIR_TASK_FORMAL: "task evaluation",
+                    SERIAL_SWAP_DEVELOPMENT: "serial swap development", SERIAL_SWAP_FORMAL: "serial swap evaluation",
+                    SERIAL_TASK_DEVELOPMENT: "serial task development", SERIAL_TASK_FORMAL: "serial task evaluation"}
 # Exploration collection -> (suite directory suffix, reset seed base); its layouts are fresh resets.
-EXPLORATION_COLLECTIONS = {EXPLORATION_COLLECTION: ("", 1000), SWAP_EXPLORATION_COLLECTION: ("_swap", 2000)}
-FORMAL_COLLECTIONS = tuple(COLLECTION_SUFFIX)
+EXPLORATION_COLLECTIONS = {EXPLORATION_COLLECTION: ("", 1000), SWAP_EXPLORATION_COLLECTION: ("_swap", 2000),
+                           ASPIRE_SWAP_EXPLORATION_COLLECTION: ("_swap", 0),
+                           FAIR_SWAP_DEVELOPMENT: ("_swap", 0), FAIR_TASK_DEVELOPMENT: ("_task", 0),
+                           SERIAL_SWAP_DEVELOPMENT: ("_swap", 0), SERIAL_TASK_DEVELOPMENT: ("_task", 0)}
+FORMAL_COLLECTIONS = tuple(COLLECTION_SUFFIX)  # All-task collections of the 50 official stored init states.
 # The task perturbation changes the goal: a frozen bundle written for the original goal fails it by
 # construction, so it is scored only by agent formal copies, which read the new instruction.
 AGENT_FORMAL_ONLY = frozenset({TASK_COLLECTION})
 FORMAL_LAYOUTS = 50  # Official init states per task and collection.
 EXPLORATION_SEED_BASE = EXPLORATION_COLLECTIONS[EXPLORATION_COLLECTION][1]
-COLLECTIONS_ERROR = ("LIBERO-PRO layout collections are 0 (exploration), 6 (swap exploration) and "
-                     + ", ".join(map(str, FORMAL_COLLECTIONS)) + " (formal)")
+COLLECTIONS_ERROR = ("LIBERO-PRO exploration collections: 0, 6, 7, 9, 11, 13, 15; "
+                     "formal collections: 1, 2, 3, 4, 5, 8, 10, 12, 14, 16")
 MAX_EXPLORATION_LAYOUTS = 1000
 
 # Official suite order (libero/libero/benchmark/libero_suite_task_map.py) and the step limits the
@@ -138,7 +177,41 @@ def official_task(task):
                      f"{', '.join(SUITES)}")
 
 
-def native_step_limit(task):
+def _check_aspire_task(task):
+    if task != ASPIRE_TASK:
+        raise ValueError(f"The paired swap pilot supports only {ASPIRE_TASK}")
+
+
+def camera_size(collection):
+    """Width and height of the two native cameras."""
+    return ASPIRE_CAMERA_SIZE if collection in PAIRED_COLLECTIONS else (IMAGE_SIZE, IMAGE_SIZE)
+
+
+def aspire_snapshot_path():
+    return data_root() / "aspire_goal_swap" / "seeded_initial_states.json"
+
+
+def fair_snapshot_path(task, collection):
+    official_task(task)
+    directory = "serial-campaign-v2" if collection in SERIAL_COLLECTIONS else "paired-campaign"
+    return data_root() / directory / FAIR_VARIANTS[collection] / f"{task}.json"
+
+
+def fair_snapshot_profile(task, collection):
+    """Native parameters attested by the operator's paired snapshot."""
+    if collection in SERIAL_COLLECTIONS:
+        return {"schema": SERIAL_SNAPSHOT_SCHEMA, "native_step_limit": SERIAL_HORIZON, "control_frequency_hz": CONTROL_HZ,
+                "image_size": list(camera_size(collection)), "cameras": list(CAMERAS)}
+    return {"schema": FAIR_SNAPSHOT_SCHEMA}
+
+
+def native_step_limit(task, collection=None):
+    if collection in FAIR_VARIANTS:
+        official_task(task)
+        return SERIAL_HORIZON if collection in SERIAL_COLLECTIONS else ASPIRE_HORIZON
+    if collection in ASPIRE_SWAP_COLLECTIONS:
+        _check_aspire_task(task)
+        return ASPIRE_HORIZON
     return SUITES[official_task(task)[0]][0]
 
 
@@ -146,6 +219,11 @@ def suite_directory(task, collection):
     """The official suite directory of a collection (exploration uses the original suite, swap
     exploration the swap suite)."""
     suite = official_task(task)[0]
+    if collection in FAIR_VARIANTS:
+        return suite + "_" + FAIR_VARIANTS[collection]
+    if collection in ASPIRE_SWAP_COLLECTIONS:
+        _check_aspire_task(task)
+        return suite + "_swap"
     if collection in EXPLORATION_COLLECTIONS:
         return suite + EXPLORATION_COLLECTIONS[collection][0]
     if collection not in COLLECTION_SUFFIX:
@@ -159,6 +237,8 @@ def bddl_path(task, collection):
 
 
 def init_states_path(task, collection):
+    if collection in PAIRED_COLLECTIONS:
+        raise ValueError("Paired swap layouts use post-settle snapshots of seeded resets")
     if collection in EXPLORATION_COLLECTIONS:
         raise ValueError("Exploration layouts are fresh resets, not stored init states")
     _, _, name = official_task(task)
@@ -182,10 +262,10 @@ def instruction(task, collection=EXPLORATION_COLLECTION):
     return bddl_language(bddl_path(task, collection).read_text())
 
 
-def task_info(task):
+def task_info(task, collection=None):
     suite, index, name = official_task(task)
     return {"task": task, "suite": suite, "index": index, "official_name": name,
-            "native_step_limit": SUITES[suite][0]}
+            "native_step_limit": native_step_limit(task, collection)}
 
 
 def layout(task, collection, layout_id):
@@ -193,6 +273,13 @@ def layout(task, collection, layout_id):
     official_task(task)
     if not isinstance(layout_id, int) or isinstance(layout_id, bool) or layout_id < 0:
         raise ValueError(f"layout ids are nonnegative integers, got {layout_id!r}")
+    if collection in PAIRED_COLLECTIONS:
+        if collection in ASPIRE_SWAP_COLLECTIONS:
+            _check_aspire_task(task)
+        valid = DEVELOPMENT_SEEDS if collection in EXPLORATION_COLLECTIONS else HELDOUT_SEEDS
+        if layout_id not in valid:
+            raise ValueError(f"Paired collection {collection} uses seeds {valid.start}..{valid.stop - 1}")
+        return {"kind": "paired_seeded_snapshot", "seed": layout_id}
     if collection in EXPLORATION_COLLECTIONS:
         if layout_id >= MAX_EXPLORATION_LAYOUTS:
             raise ValueError(f"exploration layouts are 0..{MAX_EXPLORATION_LAYOUTS - 1}")
@@ -217,7 +304,10 @@ EPISODE_BASE_SECONDS = 600
 SECONDS_PER_STEP = 5
 
 
-def task_timeouts(task):
-    steps = native_step_limit(task)
-    return {"native_step_limit": steps, "episode_seconds": EPISODE_BASE_SECONDS + steps * SECONDS_PER_STEP,
+def task_timeouts(task, collection=None):
+    steps = native_step_limit(task, collection)
+    # New paired sessions use the adapter's native horizon for author interaction,
+    # candidate scoring and held-out evaluation. The startup watchdog is independent.
+    seconds = None if collection in FAIR_VARIANTS else EPISODE_BASE_SECONDS + steps * SECONDS_PER_STEP
+    return {"native_step_limit": steps, "episode_seconds": seconds,
             "startup_seconds": STARTUP_SECONDS}

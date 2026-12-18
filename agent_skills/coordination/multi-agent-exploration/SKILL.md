@@ -203,7 +203,9 @@ can decide whether more workers are worth it.
 - **Scripts.** Only the holder runs robot scripts. Other workers write and
   test code offline, then hand it to the holder or the main agent to run.
 {% endif %}
+{% if external_perception %}
 - **Model budget.** Gemini spending has no limit. Include model calls in each allowance and
   record them in `cost`.
+{% endif %}
 - **Notes.** The main agent summarizes accepted findings, open claims and allocations
   in `memory/PROGRESS.md`; workers do not edit it.

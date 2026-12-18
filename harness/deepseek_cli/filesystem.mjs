@@ -14,12 +14,15 @@ const within = (path, root) => {
 export default class RaxFileSystem extends SandboxedFileSystem {
   constructor(ctx, config) {
     super(ctx, config);
-    this.roots = JSON.parse(readFileSync(process.env.RAX_DSH_BOUNDARY, 'utf8')).file_read_roots;
+    const boundary = JSON.parse(readFileSync(process.env.RAX_DSH_BOUNDARY, 'utf8'));
+    this.roots = boundary.file_read_roots;
+    this.private = boundary.private ?? [];
   }
 
   async resolve(path) {
     const target = await super.resolve(path);
-    if (!this.roots.some(root => within(target.targetKey, root))) {
+    if (this.private.some(root => within(target.targetKey, root)) ||
+        !this.roots.some(root => within(target.targetKey, root))) {
       throw new FsError('This path is outside the experiment file boundary', 'FS_SANDBOX_DENIED');
     }
     return target;

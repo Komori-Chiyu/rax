@@ -54,7 +54,8 @@ class EpisodeWorker:
     def __init__(self, config, backend_factory=make_backend):
         self.config = config
         native = SimpleNamespace(benchmark=config.get('benchmark', DEFAULT),
-            observation_profile=config.get('observation_profile', 'rgbd'),
+            observation_profile=config.get('observation_profile', 'rgbd'), sam3=config.get('sam3', False),
+            external_perception=config.get('external_perception', True),
             root=Path(config['root']), task=config['task'], sim_gpu=config['sim_gpu'],
             formal=SimpleNamespace(wall_seconds=config['episode_seconds']), eval_seed=config['eval_seed'],
             formal_collection=config['eval_seed'], exploration_seeds=(config['seed'],))
@@ -137,7 +138,7 @@ class EpisodeWorker:
             if self.gateway.simulator_exited and not getattr(self.backend, 'evaluates_from_record', False):
                 raise RuntimeError(f'Cannot evaluate: {self.gateway.simulator_exited}')
             with deadline(60):
-                value = episode_scoped(self.backend.evaluate(**arguments))
+                value = episode_scoped(self.gateway.interactive_evaluation(self.backend, **arguments))
             if complete(value):
                 self.success()
             reply = {'content': [{'type': 'text', 'text': json.dumps({'evaluation': sanitized(value)})}]}

@@ -27,7 +27,7 @@ MCP_SERVER = 'auto_research'
 # The agent works offline: its commands have no internet, and neither have its tools.
 DENIED_TOOLS = ('WebFetch', 'WebSearch')
 SUBAGENT_TOOLS = ('Agent', 'Task')  # 'Task' is the tool's former name.
-EFFORT = 'xhigh'  # When a deployment predates agent_effort.
+EFFORT = 'high'  # When a deployment predates agent_effort.
 # Compact near this many tokens instead of the model's 1M window: every call re-reads the
 # whole context, and an expired cache re-writes all of it.
 COMPACT_WINDOW = 250_000

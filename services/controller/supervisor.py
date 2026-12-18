@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import signal
+import shutil
 import socket
 import stat
 import subprocess
@@ -22,6 +23,7 @@ from .sandbox import BundleSandbox, ExecutionDeadline, deadline
 from .storage import persist, snapshot, verify, project_directory
 from .recording import RunRecording
 from .billing import NANODOLLARS, SESSION_LIMIT, nanodollars
+from . import fair_campaign
 
 # Beyond a formal episode's own wall limit: startup, evaluation and cleanup.
 WORKER_GRACE_SECONDS = 10 * 60
@@ -133,6 +135,7 @@ class Supervisor:
     def __init__(self, config, backend_factory, gemini=None, *, runner_factory=BundleSandbox,
                  worker_factory=None, published_root=None):
         self.config, self.backend_factory, self.gemini = config, backend_factory, gemini
+        self.fair = fair_campaign.enabled(config)
         self.runner_factory = runner_factory
         # Parallel formal episodes run as separate worker processes (formal_worker.py).
         self.worker_factory = worker_factory
@@ -183,15 +186,17 @@ class Supervisor:
                 for phase in ('development', 'formal', 'training'):
                     self.state['configuration'][phase].pop('gemini_calls', None)
                     self.state['configuration'][phase].pop('gemini_tokens', None)
-                # Wall limits follow the task (with_task_timeouts on every launch), not the trial: a
-                # trial saved under an older one resumes under the current
-                # one. Each episode's timing keeps the limit it ran under (wall_limit_seconds).
+                # Regular sessions follow the task's latest limits. A matched campaign's
+                # saved limits are part of the experiment and must survive a resume.
                 walls = {phase: configuration[phase]['wall_seconds'] for phase in ('development', 'formal')}
                 rescaled = any(self.state['configuration'][phase]['wall_seconds'] != wall for phase, wall in walls.items())
-                for phase, wall in walls.items():
-                    self.state['configuration'][phase]['wall_seconds'] = wall
+                if not self.fair:
+                    for phase, wall in walls.items():
+                        self.state['configuration'][phase]['wall_seconds'] = wall
                 if self.state["configuration"] != configuration:
                     raise ValueError("A trial's saved configuration cannot change")
+                if self.fair and 'fair_campaign' not in self.state:
+                    raise ValueError('Missing matched development ledger; this session cannot resume')
                 if rescaled:
                     self._save()  # Formal workers read the saved configuration.
                 if 'gemini_spend' not in self.state:
@@ -223,6 +228,8 @@ class Supervisor:
                     "gemini_spend": {"reported": 0, "reserved": 0, "blocked": False},
                     "usage": {p: {"calls": 0, "tokens": 0, "reported_tokens": 0, "cost_usd": 0.0}
                               for p in ("development", "formal")}}
+                if self.fair:
+                    self.state['fair_campaign'] = fair_campaign.new_ledger(self.config)
                 self._save()
         except BaseException:
             self._lock.close()
@@ -302,13 +309,19 @@ class Supervisor:
                 result["api_budget"] = self.budget()
             except Exception:
                 result["api_budget"] = None  # A broken broker must not discard run evidence.
-            result.update(self._recording.finish(bundle, output, result))
+            result.update(self._recording.finish(bundle, output, self._public_record(result)))
         except Exception as exc:
             result["recording_errors"] = [describe(exc)]
             if self._recording:
                 result["artifacts"] = self._recording.paths
         finally:
             self._recording = previous
+
+    def _public_record(self, result):
+        if not self.fair:
+            return result
+        return {key: value for key, value in result.items()
+                if not key.startswith('fair_') and key not in {'layout_id', 'eval_seed', 'infrastructure_errors'}}
 
     def budget(self, phase=None):
         with self._state_lock:
@@ -378,12 +391,27 @@ class Supervisor:
             raise RuntimeError("Another execution is active")
 
     def _has_qualifying_rehearsal(self, bundle_id, manifest):
+        if self.fair:
+            evidence = fair_campaign.candidate_evidence(self.state, bundle_id)
+            return (len(evidence['trials']) == len(fair_campaign.SEEDS)
+                    and all(row['outcome'] != 'infrastructure_error' for row in evidence['trials']))
         return any(qualifying_rehearsal(result, bundle_id, manifest)
                    for result in self.state['results'] + self.state.get('imported_rehearsals', []))
 
     def register(self, source, *, workspace_path='code/controller'):
         if self.state['formal_reserved'] or (self.state.get('active') or {}).get('container'):
             raise RuntimeError('Cannot register during execution or after formal')
+        if self.fair:
+            order = self.state['fair_campaign']['registration_order']
+            if len(order) >= fair_campaign.MAX_CANDIDATES:
+                raise RuntimeError('All candidate registrations have been used')
+            if order:
+                previous = order[-1]
+                evidence = fair_campaign.candidate_evidence(self.state, previous)
+                if not self._has_qualifying_rehearsal(previous, self.state['bundles'][previous]):
+                    raise RuntimeError('Finish the previous five trials with valid evidence before registering again')
+                if evidence['success_count'] == len(fair_campaign.SEEDS):
+                    raise RuntimeError('Perfect development score; submit this candidate')
         ident = uuid.uuid4().hex
         parent = self.config.root / "bundles"
         parent.mkdir(mode=0o700, exist_ok=True)
@@ -392,18 +420,28 @@ class Supervisor:
                             workspace_path=workspace_path)
         if "controller.py" not in manifest["files"]:
             raise ValueError("Bundle requires controller.py")
+        if self.fair:
+            for previous in order:
+                existing = self.state['bundles'][previous]
+                if existing['sha256'] == manifest['sha256']:
+                    # The new private snapshot has not been registered or exposed.
+                    shutil.rmtree(parent / ident)
+                    return previous, existing
         manifest["directory"] = ident
         self.state["bundles"][ident] = manifest
+        if self.fair:
+            order.append(ident)
         self._save()
         return ident, manifest
 
-    def _connect(self):
+    def _connect(self, *, observation_only=False):
         self.backend = self.backend_factory()
         from services.mcp_contract import Contract
         self.gateway = Gateway(self.backend, self.gemini, audit=self.audit,
-            charge=self.charge, refund=self.refund, budget=self.budget, on_success=self._success,
+            charge=self.charge, refund=self.refund, budget=(lambda: None) if self.fair else self.budget,
+            on_success=self._success,
             publish_sequence=self._publish_sequence, contract=Contract.from_config(self.config, isolated=True),
-            provider_log=self.provider_log)
+            provider_log=self.provider_log, observation_only=observation_only)
         return self.gateway.acquire()
 
     def provider_log(self, record):
@@ -414,23 +452,34 @@ class Supervisor:
         with os.fdopen(fd, "ab") as stream:
             stream.write(raw)
 
-    def start_interactive(self):
+    def start_interactive(self, *, kind=None, seed=None):
         """Start exploration shared by direct agent calls and development Python."""
         self._available()
         index = self.state["exploration_started"]
-        if index >= len(self.config.exploration_seeds):
-            raise RuntimeError("Exploration episodes exhausted")
+        if self.fair:
+            requested_seed = seed
+            ordinal, seed = fair_campaign.interactive_slot(self.state, kind, seed)
+            self.state['fair_campaign']['interactive_started'][kind] += 1
+        else:
+            if kind is not None or seed is not None or index >= len(self.config.exploration_seeds):
+                raise RuntimeError("Exploration episodes exhausted or invalid episode kind")
+            seed = self.config.exploration_seeds[index]
         self.phase = "development"
         self.state["exploration_started"] += 1
         self.state["active"] = {"mode": "interactive", "episode": index + 1}
+        if self.fair:
+            self.state['active'].update(fair_kind=kind, fair_trial=ordinal+1, fair_seed=seed,
+                                        fair_collection=self.config.eval_seed)
+            if fair_campaign.selectable_probes(self.config):
+                self.state['active']['fair_requested_seed'] = requested_seed
         self._save()  # Reserve before environment creation.
         try:
             # Inside the try: a recording failure must not leave "active" set.
             self._begin_recording("interactive", uuid.uuid4().hex)
-            token = self._connect()
+            token = self._connect(observation_only=kind == 'observe')
             self._interactive_token = token
             with deadline(for_config(self.config).startup_seconds):
-                value, _ = self.backend.start(formal=False, seed=self.config.exploration_seeds[index])
+                value, _ = self.backend.start(formal=False, seed=seed)
             self.audit({"event": "episode_start", "mode": "interactive", "result": sanitized(value)})
             self._boundary("start", token)
             if self._recording and self._recording.episode_id:
@@ -454,6 +503,8 @@ class Supervisor:
                 exc.add_note(closing.removeprefix("; "))
             if reported is not exc:
                 raise TimeoutError(f"{reported}{closing}") from exc
+            if self.fair and isinstance(exc, Exception):
+                raise RuntimeError("Development environment failed to start; operator review required") from exc
             raise
 
     def finish_interactive(self, *, evaluate=True, failure=None):
@@ -493,7 +544,7 @@ class Supervisor:
             finally:
                 if self._recording:
                     result['api_budget'] = self.budget()
-                    result.update(self._recording.finish_interactive(result))
+                    result.update(self._recording.finish_interactive(self._public_record(result)))
                     self._recording = None
                 self.state["active"] = None
                 self.state["results"].append(result)
@@ -527,6 +578,8 @@ class Supervisor:
         if not live_episode_ok:
             self._available()
         manifest = self.state["bundles"][bundle_id]
+        if self.fair and formal and fair_campaign.selection_receipt(self.state)['winner'] != bundle_id:
+            raise ValueError('Submit the highest-scoring candidate; ties use earliest registration')
         verify(self.config.root / "bundles" / manifest["directory"], manifest)
         project_directory(manifest['workspace_path'])
         if formal and not self._has_qualifying_rehearsal(bundle_id, manifest):
@@ -535,6 +588,10 @@ class Supervisor:
 
     def run(self, bundle_id, *, formal):
         self._available()
+        if self.fair:
+            if formal:
+                raise RuntimeError('Matched formal evaluation requires the recorded submission after author freeze')
+            return self._score_candidate(bundle_id)
         manifest = self.state["bundles"][bundle_id]
         bundle = self.config.root / "bundles" / manifest["directory"]
         verify(bundle, manifest)
@@ -549,6 +606,20 @@ class Supervisor:
         self.state['formal_reserved'] = True
         return self._formal_batch(bundle_id, manifest, driver='bundle')
 
+    def _score_candidate(self, bundle_id):
+        """Score the immutable program once per fixed development layout; replay reads its evidence."""
+        if bundle_id not in self.state['fair_campaign']['registration_order']:
+            raise ValueError('Unknown candidate')
+        self.preflight(bundle_id, formal=False)
+        completed = fair_campaign.rows_for(self.state, bundle_id)
+        if not any(fair_campaign.trial_outcome(row) == 'infrastructure_error' for row in completed):
+            for index in range(len(completed), len(fair_campaign.SEEDS)):
+                result = self._run_episode(bundle_id, formal=False, fair_index=index)
+                if fair_campaign.trial_outcome(result) == 'infrastructure_error':
+                    break
+        return next(candidate for candidate in fair_campaign.public_status(self.state)['candidates']
+                    if candidate['bundle'] == bundle_id)
+
     def submit(self, bundle_id):
         """Close exploration on one bundle. Its formal batch runs later, isolated, after the
         exploring agent has ended and been frozen (run_submission); the agent never sees it."""
@@ -557,6 +628,8 @@ class Supervisor:
         self.preflight(bundle_id, formal=True)
         manifest = self.state['bundles'][bundle_id]
         self.state['submission'] = {'bundle': bundle_id, 'sha256': manifest['sha256'], 'at': time.time()}
+        if self.fair:
+            self.state['submission']['selection'] = fair_campaign.selection_receipt(self.state)
         self.state['formal_reserved'] = True  # Closes every exploration tool; there is no retry.
         self._save()
         return {'bundle': bundle_id, 'sha256': manifest['sha256'], 'status': 'submitted'}
@@ -576,6 +649,11 @@ class Supervisor:
             raise RuntimeError('Another execution is active')
         bundle_id = submission['bundle']
         manifest = self.state['bundles'][bundle_id]
+        if self.fair:
+            receipt = fair_campaign.selection_receipt(self.state)
+            if (receipt != submission.get('selection') or receipt['winner'] != bundle_id
+                    or receipt['sha256'] != submission['sha256']):
+                raise ValueError('Submission no longer matches the pre-formal selection evidence')
         verify(self.config.root/'bundles'/manifest['directory'], manifest)
         project_directory(manifest['workspace_path'])
         if self.config.formal_episodes == 1:
@@ -590,6 +668,8 @@ class Supervisor:
         drivers use the same held-out layouts, so their results pair episode by
         episode. Every episode runs in its own worker process and child root.
         """
+        if self.fair:
+            raise RuntimeError('Matched evaluation runs the submitted frozen controller only')
         if self.state.get('active'):
             raise RuntimeError('Another execution is active')
         if self.state.get('agent_formal_batch'):
@@ -660,7 +740,10 @@ class Supervisor:
         try:
             if self.config.formal_workers == 1 and driver == 'bundle':
                 for index in range(self.config.formal_episodes):
-                    self._record_formal(batch, self._run_episode(bundle_id, formal=True, formal_index=index))
+                    result = self._run_episode(bundle_id, formal=True, formal_index=index)
+                    self._record_formal(batch, result)
+                    if self.fair and result['fair_outcome'] == 'infrastructure_error':
+                        raise RuntimeError('Held-out evidence has an infrastructure error; evaluation paused')
             else:
                 self._run_parallel_formal(bundle_id, batch, driver=driver, done=done)
             with self._state_lock:
@@ -686,7 +769,7 @@ class Supervisor:
                     batch['formal_wall_seconds'] = sum((r.get('timing') or {}).get('total_seconds', 0) for r in formal)
                     self._save()
                 report = json.loads(json.dumps({**batch, 'episodes': [{k: r[k] for k in (
-                    'formal_episode_index', 'episode_id', 'formal_outcome', 'task_complete',
+                    'formal_episode_index', 'episode_id', 'formal_outcome', 'fair_outcome', 'task_complete',
                     'reason', 'returncode', 'error', 'evaluation_failure', 'recording_errors',
                     'simulator_exited', 'worker_returncode', 'infrastructure_errors', 'timing', 'timeout_stage',
                     'finalization_timeout', 'driver', 'agent_cli', 'formal_context', 'agent_model_requests', 'agent_token_usage', 'agent_returncode', 'agent_errors',
@@ -703,9 +786,16 @@ class Supervisor:
         with self._state_lock:
             if result.get('formal_outcome') != 'interrupted':
                 result['formal_outcome'] = formal_outcome(result)
+                if self.fair:
+                    result['fair_outcome'] = fair_campaign.trial_outcome(result)
+                    if result['fair_outcome'] in fair_campaign.AUTHOR_ERRORS:
+                        result['formal_outcome'] = 'success' if result['task_complete'] else 'unsuccessful'
+                        batch['controller_error_count'] = batch.get('controller_error_count', 0) + 1
+                    elif result['fair_outcome'] == 'infrastructure_error':
+                        result['formal_outcome'] = 'error'
                 batch['completed_episodes'] += 1
                 batch[result['formal_outcome'] + '_count'] += 1
-                if result.get('infrastructure_errors'):
+                if result.get('infrastructure_errors') or result.get('fair_outcome') == 'infrastructure_error':
                     # Overlaps task outcome counts; never subtract a verified success.
                     batch['infrastructure_error_count'] = batch.get('infrastructure_error_count', 0) + 1
             if result not in self.state['results']:
@@ -881,33 +971,53 @@ class Supervisor:
                     self.state.pop('formal_worker_pids', None)
                 self._save()
 
-    def _run_episode(self, bundle_id, *, formal, formal_index=0):
+    def _run_episode(self, bundle_id, *, formal, formal_index=0, fair_index=None):
         manifest = self.state['bundles'][bundle_id]
         bundle = self.config.root/'bundles'/manifest['directory']
         verify(bundle, manifest)
         self.phase = "formal" if formal else "development"
         limits = getattr(self.config, self.phase)
         index = self.state["exploration_started"]
-        if not formal and index >= len(self.config.exploration_seeds):
+        if self.fair and formal:
+            submission = self.state.get('submission') or {}
+            if (not self.state['formal_reserved'] or self.state['active'] or submission.get('bundle') != bundle_id
+                    or submission.get('sha256') != manifest['sha256'] or not submission.get('selection')
+                    or type(formal_index) is not int or not 0 <= formal_index < self.config.formal_episodes
+                    or any(r.get('mode') == 'formal' and r.get('formal_episode_index') == formal_index + 1
+                           for r in self.state['results'])):
+                raise RuntimeError('Held-out evaluation requires a submitted winner and an unused slot')
+        elif self.fair:
+            if (self.state['formal_reserved'] or self.state['active'] or type(fair_index) is not int
+                    or not 0 <= fair_index < len(fair_campaign.SEEDS)
+                    or fair_index != len(fair_campaign.rows_for(self.state, bundle_id))):
+                raise RuntimeError('Invalid or previously reserved development trial')
+            index = fair_index
+        elif not formal and index >= len(self.config.exploration_seeds):
             raise RuntimeError("No exploration episode remains for rehearsal")
         if not formal:
             # A rehearsal must predict formal: same per-episode wall limit.
-            limits = replace(limits, wall_seconds=self.config.formal.wall_seconds)
+            limits = self.config.formal if self.fair else replace(limits, wall_seconds=self.config.formal.wall_seconds)
         runner = self.runner_factory(limits)
         runner.preflight()  # No episode/attempt is consumed by local preflight.
         mode = "formal" if formal else "rehearsal"
+        # The frozen process receives identical argv and current-run frame path formats
+        # during selection and held-out scoring. The private result keeps the actual phase.
+        sandbox_mode = "controller" if self.fair else mode
         container = "rax-controller-" + uuid.uuid4().hex
-        previous = self._begin_recording(mode, container.removeprefix("rax-controller-"))
+        previous = self._begin_recording(sandbox_mode, container.removeprefix("rax-controller-"))
         record = {"mode": mode, "bundle": bundle_id, "sha256": manifest["sha256"],
                   "container": container, "started": time.time(), "workspace_path": manifest['workspace_path']}
         if formal:
             record['formal_episode_index'] = formal_index + 1
             record['layout_id'] = self.config.formal_seed + formal_index
             record['eval_seed'] = self.config.formal_collection
+        elif self.fair:
+            record.update(fair_trial=index + 1, fair_seed=self.config.exploration_seeds[index],
+                          fair_collection=self.config.eval_seed)
         self.state["active"] = record
         if formal:
             self.state["formal_reserved"] = True
-        else:
+        elif not self.fair:
             if self.exploration_pool is not None:
                 reservation = self.exploration_pool.reserve_rehearsal()
                 index = reservation['seed_index']
@@ -939,7 +1049,7 @@ class Supervisor:
             self.gateway.timings = controller_mcp
             try:
                 with timings.measure('controller_run_seconds'):
-                    result.update(runner.run(bundle, mode=mode, entrypoint="controller.py", gateway=self.gateway,
+                    result.update(runner.run(bundle, mode=sandbox_mode, entrypoint="controller.py", gateway=self.gateway,
                         token=token, output=self.config.root / container, name=container,
                         frames=self._recording.frames, wall_seconds=remaining,
                         workspace=self.agent_workspace, workspace_path=manifest['workspace_path']))
@@ -991,13 +1101,21 @@ class Supervisor:
             finally:
                 try:
                     with timings.measure('environment_shutdown_seconds'):
+                        if self.fair and self.gateway and self.gateway.infrastructure_failure:
+                            result.setdefault('infrastructure_errors', []).append(self.gateway.infrastructure_failure)
+                        backend = self.backend
                         self._disconnect()
+                        if self.fair and result.get('evaluation') is not None:
+                            backend.verify_fair_close(result['evaluation'], seed=seed, collection=(
+                                self.config.formal_collection if formal else self.config.eval_seed))
+                            result['fair_native_verified'] = True
                 except Exception as exc:
                     # Evaluation already happened. Preserve its task result,
                     # disclose shutdown failure, and still propagate the fault.
                     result.setdefault('infrastructure_errors', []).append(
                         public_failure(exc, operation=mode, stage='environment_shutdown'))
-                    raise
+                    if not self.fair:
+                        raise
                 finally:
                     total = time.monotonic() - started
                     run_seconds = timings.seconds.get('controller_run_seconds', 0.0)
@@ -1020,6 +1138,8 @@ class Supervisor:
                         'mcp_tools': controller_mcp.snapshot(),
                     }
                     self._end_recording(previous, bundle, self.config.root / container, result)
+                    if self.fair and not formal:
+                        result['fair_finished_at'] = time.time()
                     self.state["active"] = None
                     self.state["results"].append(result)
                     self._save()

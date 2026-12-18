@@ -3,6 +3,7 @@ from importlib import import_module
 
 NAMES = ('codex', 'claude', 'dsh', 'kimi')
 PROVIDERS = {
+    'dsh': ('openrouter', 'deepseek-api', 'deepseek-account', 'custom', 'custom-chat'),
     'kimi': ('openrouter', 'moonshot-api', 'kimi-account', 'custom'),
 }
 MODULES = {

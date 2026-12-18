@@ -13,6 +13,7 @@ class ParallelResearchFrontend(ResearchFrontend):
         self.pool = pool_factory(c.root / 'exploration', count=c.exploration_envs, seeds=c.exploration_seeds,
             worker_config={'task': c.task, 'sim_gpu': c.sim_gpu, 'benchmark': c.benchmark,
                           'observation_profile': c.observation_profile, 'eval_seed': c.eval_seed,
+                          'sam3': getattr(c, 'sam3', False), 'external_perception': getattr(c, 'external_perception', True),
                           'episode_seconds': c.formal.wall_seconds, 'published_root': str(supervisor.published_root)})
         supervisor.exploration_pool = self.pool
         self.gate = LifecycleGate()

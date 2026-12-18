@@ -22,6 +22,7 @@ from harness import agent_host
 from harness.codex_cli.configuration import subagent_settings, write_config
 from services.controller.config import Configuration
 from services.controller.demonstrations import provision_demonstration, task_demonstration_context
+from services.controller.docker_bundle import worker_image
 from services.controller.gemini import load_key
 from services.controller.storage import persist
 from services.benchmarks import for_config
@@ -67,7 +68,8 @@ def populate_workspace(config, workspace, contract=None, *, formal_episode=False
                         demonstration_images=demonstration.get('image_count', 0),
                         carries_handoff='handoff' in config.transfer_parts,
                         expert_demonstrations=config.expert_demonstrations,
-                        expert_content=config.expert_content), workspace)
+                        expert_content=config.expert_content,
+                        collection=config.formal_collection if formal_episode else config.eval_seed), workspace)
     rubric = benchmark.task_context(config, demonstration, live_formal=formal_episode)
     text = rubric + task_demonstration_context(demonstration, live_formal=formal_episode, bundles=not config.agent_formal)
     (workspace/'TASK.md').write_text(text)
@@ -462,6 +464,15 @@ def start_frontend(config, deployed, socket, log, *, key_file=None, timeout=30):
     if key_file:  # gemini_generate stays brokered by the host frontend.
         args += ['--key-file', str(key_file)]
     environment = {k: v for k, v in os.environ.items() if not k.startswith('RAX_')}
+    # The trusted frontend starts the bundle sandbox for rehearsals and formal workers.
+    if os.environ.get('RAX_BUNDLE_EMPTY_PROC') == '1':
+        environment['RAX_BUNDLE_EMPTY_PROC'] = '1'
+    if getattr(config, 'sam3', False):
+        from services.libero_pro.sam3 import endpoint
+        environment['RAX_SAM3_ENDPOINT'] = endpoint()
+    image = worker_image()
+    if image:
+        environment['RAX_WORKER_IMAGE'] = image
     environment['PYTHONPATH'] = str(PROJECT)
     server = subprocess.Popen(args, cwd=PROJECT, env=environment, stdout=log, stderr=log, start_new_session=True)
     deadline = time.monotonic()+timeout
@@ -776,8 +787,11 @@ def main():
                 deployed = (external_cli.redeploy(config, binary=args.agent_binary) if config.agent_cli not in ('codex', 'claude') else
                             claude.redeploy(config) if config.agent_cli == 'claude' else redeploy(config))
             elif config.agent_cli not in ('codex', 'claude'):
+                key_file = args.agent_key_file
+                if not key_file and config.agent_provider != 'custom-chat':
+                    key_file = args.key_file
                 deployed = external_cli.deploy(config, binary=args.agent_binary, model=args.agent_model,
-                    key_file=args.agent_key_file or args.key_file, base_url=args.agent_base_url,
+                    key_file=key_file, base_url=args.agent_base_url,
                     auth_home=args.agent_auth_home)
             elif config.agent_cli == 'claude':
                 provider = config.agent_provider
@@ -795,6 +809,8 @@ def main():
                 lifecycle['status'] = 'prepared-only'
                 return
             prompt = args.exec_prompt or RESUME_PROMPT if args.resume else startup_prompt(deployed['workspace'], args.exec_prompt)
+            if args.resume and not closed and config.agent_cli == 'dsh' and not args.exec_prompt:
+                prompt = external_cli.resume_prompt(deployed[external_cli.HOME_KEY], prompt)
             if (not args.resume and config.adaptation_source and config.adaptation_context == 'compact'
                     and deployed.get('resume_session')):
                 # Compact the carried conversation once, before its first turn here.

@@ -33,11 +33,12 @@ def allocated_gpu():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--backend', choices=('claude', 'dsh'), default='claude')
-    parser.add_argument('--provider', choices=('openrouter', 'custom', 'deepseek-api', 'deepseek-account'), default='openrouter')
+    parser.add_argument('--provider', choices=('openrouter', 'custom', 'custom-chat', 'deepseek-api', 'deepseek-account'), default='openrouter')
     parser.add_argument('--agent-binary', type=Path)
     parser.add_argument('--agent-auth-home', type=Path)
     parser.add_argument('--model')
-    parser.add_argument('--key-file', type=Path, help='OpenRouter key; required only for the hosted experiment')
+    parser.add_argument('--key-file', type=Path, help='Private key for the hosted model')
+    parser.add_argument('--base-url', help='HTTPS API base URL for custom-chat')
     parser.add_argument('--endpoint-file', type=Path, help='Ready manifest written by the local serving pipeline')
     parser.add_argument('--server-key-file', type=Path)
     parser.add_argument('--sim-gpu', help='GPU UUID; defaults to the allocated visible device')
@@ -50,8 +51,10 @@ def main():
     args = parser.parse_args()
     if args.backend == 'claude' and args.provider not in ('openrouter', 'custom'):
         parser.error('The native DeepSeek authentication modes require --backend dsh')
-    if args.provider in ('openrouter', 'deepseek-api') and not args.key_file:
+    if args.provider in ('openrouter', 'deepseek-api', 'custom-chat') and not args.key_file:
         parser.error(f'{args.provider} requires --key-file')
+    if args.provider == 'custom-chat' and (not args.base_url or not args.model):
+        parser.error('custom-chat requires --base-url and --model')
     args.model = args.model or ('deepseek/deepseek-v4.1-flash-1017'
                                if args.provider == 'openrouter' else 'deepseek-flash')
     sys.path.insert(0, str(PROJECT))
@@ -70,10 +73,10 @@ def main():
     configure = [sys.executable, str(PROJECT/'scripts/configure_auto_research.py'),
                  '--benchmark', args.benchmark, '--task', args.task, '--sim-gpu', args.sim_gpu,
                  '--episodes', str(args.episodes), '--agent-cli', args.backend, '--agent-provider', args.provider,
-                 '--agent-effort', 'max', '--exploration-envs', '1', '--subagents', '0',
+                 '--agent-effort', 'high', '--exploration-envs', '1', '--subagents', '0',
                  '--external-perception', 'off',
-                 '--observation-profile', 'rgbd',
                  '--expert-demonstrations', '0', '--episode-reviews', 'off']
+    configure += ['--observation-profile', 'rgbd']
     if args.formal_episodes is not None:
         configure += ['--formal-episodes', str(args.formal_episodes)]
     if args.image:
@@ -84,7 +87,7 @@ def main():
         raise RuntimeError(f'Configuration was not created: {output}')
     configured = json.loads(config.read_text())
     record = {'benchmark': configured['benchmark'], 'config': str(config), 'session': str(config.parent), 'task': args.task, 'model': args.model,
-              'provider': args.provider, 'agent_cli': args.backend, 'effort': 'max', 'episodes': args.episodes,
+              'provider': args.provider, 'agent_cli': args.backend, 'effort': 'high', 'episodes': args.episodes,
               'formal_episodes': configured['formal_episodes'], 'created_at': time.time(),
               'slurm_job_id': os.environ.get('SLURM_JOB_ID')}
     args.record.parent.mkdir(parents=True, exist_ok=True)
@@ -96,7 +99,9 @@ def main():
         for flag, value in (('--agent-binary', args.agent_binary), ('--agent-auth-home', args.agent_auth_home)):
             if value:
                 command += [flag, str(value)]
-    if args.key_file:
+    if args.provider == 'custom-chat':
+        command += ['--agent-base-url', args.base_url, '--agent-key-file', str(args.key_file)]
+    elif args.key_file:
         command += ['--key-file', str(args.key_file)]
     if endpoint:
         command += [('--agent-base-url' if args.backend == 'dsh' else '--claude-base-url'), endpoint['base_url'],

@@ -11,8 +11,8 @@ from services.demonstration_io import DEMONSTRATION_CONTEXTS
 
 FORMAL_EPISODES = 50  # Default held-out formal episodes of a new session.
 # Reasoning efforts both agent CLIs (Codex model_reasoning_effort, Claude Code --effort)
-# and OpenRouter accept; xhigh is the established default.
-AGENT_EFFORTS = ('xhigh', 'max')
+# and OpenRouter accept. DeepSeek study runs use high.
+AGENT_EFFORTS = ('high', 'xhigh', 'max')
 # What the mounted expert episodes hold: 'full' (commanded references, measured motion, object
 # states and camera) or 'images' (front-camera video, previews and depth only).
 EXPERT_CONTENTS = ('full', 'images')
@@ -36,9 +36,16 @@ RETIRED = ('mode', 'student_model', 'student_reasoning_effort', 'student_max_mod
 
 def with_task_timeouts(config):
     from services.benchmarks import for_config
-    seconds = for_config(config).task_timeouts(config.task)['episode_seconds']
-    return replace(config, development=replace(config.development, wall_seconds=seconds),
-                   formal=replace(config.formal, wall_seconds=seconds))
+    from . import fair_campaign
+    if fair_campaign.enabled(config):
+        # The campaign pins both phases when the operator creates the session. Existing
+        # sessions retain their saved wall limit, including those predating step-only runs.
+        return config
+    timeouts = for_config(config).task_timeouts
+    development_seconds = timeouts(config.task, config.eval_seed)['episode_seconds']
+    formal_seconds = timeouts(config.task, config.formal_collection)['episode_seconds']
+    return replace(config, development=replace(config.development, wall_seconds=development_seconds),
+                   formal=replace(config.formal, wall_seconds=formal_seconds))
 
 
 def retire_fields(value):
@@ -51,6 +58,7 @@ def retire_fields(value):
         value.pop(key, None)
     # Existing sessions exposed the external perception tool before this setting existed.
     value.setdefault('external_perception', True)
+    value.setdefault('sam3', False)
     return value
 
 
@@ -102,7 +110,7 @@ class Configuration:
     agent_cli: str = 'codex'  # 'codex' or 'claude' (harness/claude_cli)
     agent_provider: str = 'openrouter'  # Provider choices depend on the native agent backend.
     external_perception: bool = True  # Optional external Gemini tool; native model vision works without it.
-    agent_effort: str = 'xhigh'  # Model reasoning effort for the agent CLI: xhigh or max
+    agent_effort: str = 'high'  # Current DeepSeek baseline
     # The session's one evaluation mode. Off (code mode): the agent submits one rehearsed
     # bundle, run alone on the held-out layouts. On (live-copy mode, services/agent_formal):
     # exploration has no bundle tools; once its episodes are spent, each held-out episode is
@@ -120,6 +128,7 @@ class Configuration:
     adaptation_context: str = 'compact'  # resume | compact | clear
     # Simulator benchmark (services/benchmarks.py); configurations without it use its DEFAULT.
     benchmark: str = DEFAULT_BENCHMARK
+    sam3: bool = False  # Optional LIBERO text-conditioned segmentation of a live RGB view.
 
     @property
     def formal_collection(self):
@@ -157,6 +166,9 @@ class Configuration:
         if self.expert_content != 'full' and not self.expert_demonstrations:
             raise ValueError('expert_content applies only with expert_demonstrations')
         bench.validate_config(self)
+        from . import fair_campaign
+        if fair_campaign.enabled(self):
+            fair_campaign.validate_config(self)
         if self.task_rules not in TASK_RULES:
             raise ValueError(f'task_rules must be one of {TASK_RULES}')
         from harness.backends import NAMES, PROVIDERS
@@ -164,15 +176,13 @@ class Configuration:
             raise ValueError(f'agent_cli must be one of {NAMES}')
         if type(self.external_perception) is not bool:
             raise ValueError('external_perception must be boolean')
-        providers = ('openrouter', 'deepseek-api', 'deepseek-account', 'custom') if self.agent_cli == 'dsh' else (
-            'openrouter', 'claude-login', 'anthropic', 'custom')
-        providers = PROVIDERS.get(self.agent_cli, providers)
+        providers = PROVIDERS.get(self.agent_cli, ('openrouter', 'claude-login', 'anthropic', 'custom'))
         if self.agent_provider not in providers:
             raise ValueError(f'agent_provider must be one of {providers}')
-        if self.agent_cli == 'dsh' and (self.agent_formal or self.adaptation_source or self.subagents or self.exploration_envs != 1):
-            raise ValueError('DSH currently supports code formal, one exploration environment, no adaptation or subagents')
         if self.agent_cli in PROVIDERS and (self.agent_formal or self.adaptation_source or self.subagents or self.exploration_envs != 1):
-            raise ValueError(f'{self.agent_cli} currently supports code formal, one exploration environment, no adaptation or subagents')
+            raise ValueError(f'{self.agent_cli.upper()} currently supports code formal, one exploration environment, no adaptation or subagents')
+        if self.agent_cli == 'dsh' and self.agent_effort != 'high':
+            raise ValueError('DeepSeek study requires high reasoning effort')
         if self.agent_effort not in AGENT_EFFORTS:
             raise ValueError(f'agent_effort must be one of {AGENT_EFFORTS}')
         if self.demonstration_context not in DEMONSTRATION_CONTEXTS:

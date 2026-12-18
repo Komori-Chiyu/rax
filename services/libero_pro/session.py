@@ -8,13 +8,15 @@ to ``env.step``; the episode ends when ``step`` reports done (LIBERO: the BDDL g
 suite's step limit. Exploration layouts are fresh seeded resets of the original BDDL.
 
 The session adds the harness contract: identity-checked RPC ops, agent observations (the two
-cameras upright at 256x256, optional depth from robosuite's get_real_depth_map and calibration,
+cameras upright in the configured native resolution, optional depth from robosuite's get_real_depth_map and calibration,
 the runners' 8-D state, the BDDL instruction) and the trusted operator files. Object poses, the
 layout and the collection stay in operator-only files.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import time
 import uuid
@@ -63,15 +65,16 @@ class LiberoProSession:
         self.output = Path(output)
         self.output.mkdir(parents=True, exist_ok=True)
         self.task = task
-        self.info = T.task_info(task)
         self.collection = int(collection)
+        self.info = T.task_info(task, self.collection)
         self.suite_directory = T.suite_directory(task, self.collection)
         self.bddl = T.bddl_path(task, self.collection)
         require(self.bddl.is_file(), f"Missing official BDDL {self.bddl}; run scripts/setup_libero_pro_data.py")
         self.episode_mode = "exploration" if self.collection in T.EXPLORATION_COLLECTIONS else "formal"
         self.include_depth = bool(include_depth)
         self.cameras = list(T.CAMERAS)
-        self.step_limit = T.native_step_limit(task)
+        self.step_limit = T.native_step_limit(task, self.collection)
+        self.width, self.height = T.camera_size(self.collection)
         self.env = None
         self.raw = None  # Last observation dict of the official environment.
         self.instruction = None
@@ -89,16 +92,26 @@ class LiberoProSession:
             "task": task, "benchmark": "libero_pro", "cameras": self.cameras,
             "control_frequency_hz": T.CONTROL_HZ, "native_step_limit": self.step_limit,
             "wait_steps": T.WAIT_STEPS, "action_dim": T.ACTION_DIM, "state_dim": T.STATE_DIM,
-            "image_size": T.IMAGE_SIZE, "depth": self.include_depth, "frame_stride": T.FRAME_STRIDE,
+            "image_size": self.width if self.width == self.height else [self.width, self.height],
+            "image_width": self.width, "image_height": self.height,
+            "depth": self.include_depth, "frame_stride": T.FRAME_STRIDE,
             "episode_mode": self.episode_mode,
         }
 
     # ------------------------------------------------------------- environment
     def _build(self):
-        from libero.libero.envs import OffScreenRenderEnv
+        try:
+            from libero.libero.envs import OffScreenRenderEnv
+        except ModuleNotFoundError as exc:
+            if exc.name != "libero.libero":
+                raise
+            from libero.envs import OffScreenRenderEnv
 
-        self.env = OffScreenRenderEnv(bddl_file_name=str(self.bddl), camera_heights=T.IMAGE_SIZE,
-                                      camera_widths=T.IMAGE_SIZE, camera_depths=self.include_depth)
+        pilot = {}
+        if self.collection in T.PAIRED_COLLECTIONS:
+            pilot = {"horizon": self.step_limit, "camera_names": self.cameras, "control_freq": T.CONTROL_HZ}
+        self.env = OffScreenRenderEnv(bddl_file_name=str(self.bddl), camera_heights=self.height,
+                                      camera_widths=self.width, camera_depths=self.include_depth, **pilot)
         # The official parse of the BDDL's (:language ...), not the file name.
         self.instruction = str(self.env.language_instruction)
 
@@ -109,6 +122,48 @@ class LiberoProSession:
         require(len(states) == T.FORMAL_LAYOUTS, f"expected {T.FORMAL_LAYOUTS} official init states, got {len(states)}")
         return np.asarray(states[index])
 
+    def _paired_seeded_snapshot(self, seed):
+        campaign = self.collection in T.FAIR_VARIANTS
+        path = T.fair_snapshot_path(self.task, self.collection) if campaign else T.aspire_snapshot_path()
+        profile = T.fair_snapshot_profile(self.task, self.collection) if campaign else {"schema": T.ASPIRE_SNAPSHOT_SCHEMA}
+        require(path.is_file(), f"Missing paired snapshots at {path}; run scripts/prepare_libero_aspire_drawer_states.py")
+        manifest = json.loads(path.read_bytes())
+        require(all(manifest.get(k) == v for k, v in profile.items()) and manifest.get("task") == self.task
+                and manifest.get("suite") == self.suite_directory and manifest.get("init_mode") == "seeded"
+                and manifest.get("post_settle_steps") == T.WAIT_STEPS and manifest.get("reset_controller") == "JOINT_POSITION",
+                "Incompatible paired swap reset manifest")
+        require(hashlib.sha256(self.bddl.read_bytes()).hexdigest() == manifest.get("bddl_sha256"),
+                "Paired swap BDDL digest differs from the source reset")
+        entry = manifest["seeds"][str(seed)]
+        state = np.asarray(entry["state"], dtype="<f8")
+        require(state.ndim == 1 and state.shape == self.env.get_sim_state().shape and np.isfinite(state).all(),
+                "Invalid paired swap state vector")
+        state_hash = hashlib.sha256(state.tobytes()).hexdigest()
+        require(state_hash == entry.get("state_sha256"), "Paired swap state digest mismatch")
+        if campaign:
+            # These scene fixtures live in the MuJoCo model; the standard flattened state excludes them.
+            fixtures = entry["fixtures"]
+            digest = hashlib.sha256(json.dumps(fixtures, sort_keys=True, separators=(",", ":"),
+                                               allow_nan=False).encode()).hexdigest()
+            require(digest == entry["fixture_sha256"], "Paired static fixture digest mismatch")
+            inner = self.env.env
+            require(set(fixtures) == set(inner.fixtures_dict), "Paired fixture identities differ")
+            for name, fixture in inner.fixtures_dict.items():
+                body = inner.sim.model.body_name2id(fixture.root_body)
+                xyz = np.asarray(fixtures[name]["position"], dtype=float)
+                quat = np.asarray(fixtures[name]["quaternion_wxyz"], dtype=float)
+                require(xyz.shape == (3,) and quat.shape == (4,) and np.isfinite(xyz).all()
+                        and np.isfinite(quat).all() and abs(np.linalg.norm(quat) - 1) < 1e-6,
+                        "Invalid paired fixture transform")
+                inner.sim.model.body_pos[body] = xyz
+                inner.sim.model.body_quat[body] = quat
+            self.layout["fixture_sha256"] = digest
+        raw = self.env.set_init_state(state)
+        restored = np.asarray(self.env.get_sim_state(), dtype="<f8")
+        require(state.tobytes() == restored.tobytes(), "Native simulator did not restore the paired swap state")
+        self.layout["state_sha256"] = state_hash
+        return raw
+
     def _camera_image(self, camera):
         # robosuite renders OpenGL-style (row 0 at the bottom); flip rows to the upright camera view.
         return np.ascontiguousarray(np.asarray(self.raw[f"{camera}_image"])[::-1]).astype(np.uint8)
@@ -117,7 +172,7 @@ class LiberoProSession:
         from robosuite.utils.camera_utils import get_real_depth_map
 
         depth = get_real_depth_map(self.env.sim, np.asarray(self.raw[f"{camera}_depth"]))
-        return np.ascontiguousarray(np.asarray(depth, dtype=np.float32).reshape(T.IMAGE_SIZE, T.IMAGE_SIZE)[::-1])
+        return np.ascontiguousarray(np.asarray(depth, dtype=np.float32).reshape(self.height, self.width)[::-1])
 
     def _calibration(self):
         sim = self.env.sim
@@ -125,10 +180,10 @@ class LiberoProSession:
         for camera in self.cameras:
             cid = sim.model.camera_name2id(camera)
             fovy = float(sim.model.cam_fovy[cid])
-            focal = (T.IMAGE_SIZE / 2.0) / np.tan(np.deg2rad(fovy) / 2.0)
-            intrinsics[camera] = {"matrix": [[focal, 0.0, T.IMAGE_SIZE / 2.0], [0.0, focal, T.IMAGE_SIZE / 2.0],
+            focal = (self.height / 2.0) / np.tan(np.deg2rad(fovy) / 2.0)
+            intrinsics[camera] = {"matrix": [[focal, 0.0, self.width / 2.0], [0.0, focal, self.height / 2.0],
                                              [0.0, 0.0, 1.0]],
-                                  "width": T.IMAGE_SIZE, "height": T.IMAGE_SIZE, "fovy_deg": fovy}
+                                  "width": self.width, "height": self.height, "fovy_deg": fovy}
             poses[camera] = {"position_m": [float(v) for v in sim.data.cam_xpos[cid]],
                              "quaternion_wxyz": matrix_to_quat_wxyz(sim.data.cam_xmat[cid]), "frame": "world",
                              "convention": "OpenGL camera: looks along -Z, +Y up; image row 0 at the top"}
@@ -143,6 +198,10 @@ class LiberoProSession:
         depth = self.include_depth if depth is None else depth
         obs = {camera: self._camera_image(camera) for camera in self.cameras}
         obs["state"] = self._state()
+        if self.collection in T.FAIR_VARIANTS:
+            joints = np.asarray(self.raw["robot0_joint_pos"], dtype=np.float64)
+            require(joints.shape == (7,) and np.isfinite(joints).all(), "Invalid measured Panda arm joints")
+            obs["arm_joint_positions_rad"] = joints.tolist()
         obs["instruction"] = self.instruction
         obs["step_id"] = int(self.step_id)
         if depth:
@@ -171,12 +230,19 @@ class LiberoProSession:
         # As the public runner: seed, reset, the official init state, then the settling no-ops.
         self.env.seed(self.layout["seed"])
         self.raw = self.env.reset()
-        if self.layout["kind"] == "init_state":
-            self.raw = self.env.set_init_state(self._init_state(self.layout["init_index"]))
-        for _ in range(T.WAIT_STEPS):
-            self.raw, _, _, _ = self.env.step(list(T.WAIT_ACTION))
+        if self.layout["kind"] == "paired_seeded_snapshot":
+            # ASPIRE already settled each recorded state with its original joint-position controller.
+            self.raw = self._paired_seeded_snapshot(self.layout["seed"])
+        else:
+            if self.layout["kind"] == "init_state":
+                self.raw = self.env.set_init_state(self._init_state(self.layout["init_index"]))
+            for _ in range(T.WAIT_STEPS):
+                self.raw, _, _, _ = self.env.step(list(T.WAIT_ACTION))
         self.initial_objects = self._object_poses()
-        self.episode_id = f"{self.task}_{self.episode_mode}_{self.layout_id}_{uuid.uuid4().hex[:8]}"
+        if self.collection in T.FAIR_VARIANTS:
+            self.episode_id = uuid.uuid4().hex
+        else:
+            self.episode_id = f"{self.task}_{self.episode_mode}_{self.layout_id}_{uuid.uuid4().hex[:8]}"
         self.episode_dir = self.output / self.episode_id
         self.episode_dir.mkdir(parents=True)
         self.step_id = 0
@@ -189,6 +255,7 @@ class LiberoProSession:
             "collection_name": T.COLLECTION_NAMES[self.collection], "layout_id": self.layout_id,
             "layout": self.layout, "bddl": str(self.bddl), "instruction": self.instruction,
             "wait_steps": T.WAIT_STEPS, "source": source, "policy_version": policy_version,
+            "image_width": self.width, "image_height": self.height,
             "native_step_limit": self.step_limit, "reset_seconds": round(time.monotonic() - started, 3),
             "started_at_unix_s": time.time()})
         (self.output / "reset.json").chmod(0o600)
@@ -291,6 +358,8 @@ class LiberoProSession:
         complete = self._ended()
         eligible = complete and not self.invalid_reason
         write_json(self.output / "evaluation_outcome.json", {
+            **({"episode_id": self.episode_id, "task": self.task, "collection": self.collection,
+                "layout_id": self.layout_id} if self.collection in T.FAIR_VARIANTS else {}),
             "complete": complete, "valid_for_success_rate": eligible,
             "native_success": self.success if eligible else None,
             # Binary scoring: once closed, the outcome is decided unless the episode was invalidated

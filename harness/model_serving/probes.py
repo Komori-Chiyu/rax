@@ -34,8 +34,8 @@ class MessagesClient:
 def smoke(client, model, *, image=None):
     started = time.time()
     base = {'model': model, 'max_tokens': 4096,
-            'thinking': {'type': 'adaptive'}, 'output_config': {'effort': 'max'}}
-    report = {'model': model, 'effort': 'max', 'started_at': started}
+            'thinking': {'type': 'adaptive'}, 'output_config': {'effort': 'high'}}
+    report = {'model': model, 'effort': 'high', 'started_at': started}
     tools = [{'name': 'report_number', 'description': 'Report the requested integer.',
               'input_schema': {'type': 'object', 'properties': {'value': {'type': 'integer'}}, 'required': ['value']}}]
     first = client.json('/v1/messages', {**base, 'messages': [{'role': 'user',
@@ -76,7 +76,7 @@ def smoke(client, model, *, image=None):
     report['streaming'] = True
     report['thinking_blocks'] = any(e.get('content_block', {}).get('type') == 'thinking' for e in events)
     if not report['thinking_blocks']:
-        raise RuntimeError('Maximum-effort smoke returned no thinking content')
+        raise RuntimeError('High-effort smoke returned no thinking content')
     if image:
         data = base64.b64encode(Path(image).read_bytes()).decode()
         answer = client.json('/v1/messages', {**base, 'messages': [{'role': 'user', 'content': [

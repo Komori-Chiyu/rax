@@ -1,0 +1,402 @@
+[
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_swap",
+    "task_id": 0
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_task",
+    "task_id": 0
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_swap",
+    "task_id": 1
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_task",
+    "task_id": 1
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_swap",
+    "task_id": 2
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_task",
+    "task_id": 2
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_swap",
+    "task_id": 3
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_task",
+    "task_id": 3
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_swap",
+    "task_id": 4
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_task",
+    "task_id": 4
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_swap",
+    "task_id": 5
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_task",
+    "task_id": 5
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_swap",
+    "task_id": 6
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_task",
+    "task_id": 6
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_swap",
+    "task_id": 7
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_task",
+    "task_id": 7
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_swap",
+    "task_id": 8
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_task",
+    "task_id": 8
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_swap",
+    "task_id": 9
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_object_task",
+    "task_id": 9
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_swap",
+    "task_id": 0
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_task",
+    "task_id": 0
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_swap",
+    "task_id": 1
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_task",
+    "task_id": 1
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_swap",
+    "task_id": 2
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_task",
+    "task_id": 2
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_swap",
+    "task_id": 3
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_task",
+    "task_id": 3
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_swap",
+    "task_id": 4
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_task",
+    "task_id": 4
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_swap",
+    "task_id": 5
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_task",
+    "task_id": 5
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_swap",
+    "task_id": 6
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_task",
+    "task_id": 6
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_swap",
+    "task_id": 7
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_task",
+    "task_id": 7
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_swap",
+    "task_id": 8
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_task",
+    "task_id": 8
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_swap",
+    "task_id": 9
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_goal_task",
+    "task_id": 9
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_swap",
+    "task_id": 0
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_task",
+    "task_id": 0
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_swap",
+    "task_id": 1
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_task",
+    "task_id": 1
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_swap",
+    "task_id": 2
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_task",
+    "task_id": 2
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_swap",
+    "task_id": 3
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_task",
+    "task_id": 3
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_swap",
+    "task_id": 4
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_task",
+    "task_id": 4
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_swap",
+    "task_id": 5
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_task",
+    "task_id": 5
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_swap",
+    "task_id": 6
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_task",
+    "task_id": 6
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_swap",
+    "task_id": 7
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_task",
+    "task_id": 7
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_swap",
+    "task_id": 8
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_task",
+    "task_id": 8
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_swap",
+    "task_id": 9
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_spatial_task",
+    "task_id": 9
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_swap",
+    "task_id": 0
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_task",
+    "task_id": 0
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_swap",
+    "task_id": 1
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_task",
+    "task_id": 1
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_swap",
+    "task_id": 2
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_task",
+    "task_id": 2
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_swap",
+    "task_id": 3
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_task",
+    "task_id": 3
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_swap",
+    "task_id": 4
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_task",
+    "task_id": 4
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_swap",
+    "task_id": 5
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_task",
+    "task_id": 5
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_swap",
+    "task_id": 6
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_task",
+    "task_id": 6
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_swap",
+    "task_id": 7
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_task",
+    "task_id": 7
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_swap",
+    "task_id": 8
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_task",
+    "task_id": 8
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_swap",
+    "task_id": 9
+  },
+  {
+    "benchmark": "libero-pro",
+    "suite": "libero_10_task",
+    "task_id": 9
+  }
+]

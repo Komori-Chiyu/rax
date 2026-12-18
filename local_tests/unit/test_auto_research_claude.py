@@ -103,8 +103,8 @@ def sse(blocks, stop, ident):
 
 @pytest.mark.parametrize('provider,model,effort', [
     ('openrouter', None, 'xhigh'),
-    ('openrouter', 'deepseek/deepseek-v4.1-flash-1017', 'max'),
-    ('custom', 'deepseek-flash', 'max')])
+    ('openrouter', 'deepseek/deepseek-v4.1-flash-1017', 'high'),
+    ('custom', 'deepseek-flash', 'high')])
 def test_real_native_claude_code_sandbox_and_robot_tools(sandbox_runtime, monkeypatch, provider, model, effort):
     binary = shutil.which('claude')
     if not binary:
@@ -189,7 +189,7 @@ def test_real_native_claude_code_sandbox_and_robot_tools(sandbox_runtime, monkey
     assert len(agent_requests) == 3, (result.stdout[-3000:], other_requests)
     if model:
         assert all(req['model'] == model for req in agent_requests)
-        assert all(req.get('output_config', {}).get('effort') == 'max' for req in agent_requests), [
+        assert all(req.get('output_config', {}).get('effort') == 'high' for req in agent_requests), [
             {'model': req['model'], 'thinking': req.get('thinking'), 'output_config': req.get('output_config')}
             for req in agent_requests]
     results = [block for message in agent_requests[-1]['messages'] if message['role'] == 'user'

@@ -8,7 +8,7 @@ description: Convert pixels in the current camera images into metric 3-D points 
 Depth attachments give linear depth along each camera's optical axis, and
 observations carry `camera_intrinsics` and `camera_poses` (camera pose in the world
 frame, quaternion `[w, x, y, z]`, OpenGL convention: the camera looks along its -Z
-axis with +Y up; image row 0 is at the top). Images are 256x256 and upright, as each
+axis with +Y up; image row 0 is at the top). Images are {{ robot.image_size }} and upright, as each
 camera sees the scene.
 
 `{{ robot.pixel }}` back-projects up to 32 pixel selections from the
@@ -23,10 +23,15 @@ camera sees the scene.
 - The returned point is on the surface facing the camera. For a grasp target, offset
   it toward the object's centre by about half its thickness along the viewing ray;
   for a target to place something on, use the top surface seen from above.
+{% if robot.image_size == "256x256" %}
 - At 256x256 one pixel covers several millimetres on the table in the third-person
   view. Cross-check: the same feature seen from `{{ robot.overview_camera }}` and from the wrist
   camera should give the same world point within about a centimetre; if not, one
   pixel is off.
+{% else %}
+- Cross-check the same feature in `{{ robot.overview_camera }}` and the wrist camera.
+  The two back-projected world points should agree to within about a centimetre.
+{% endif %}
 - The wrist camera moves with the gripper: a close wrist view gives the most accurate
   points, the overview covers the whole table.
 - Points are world-frame and stay valid until something moves the object. The state's

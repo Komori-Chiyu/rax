@@ -62,7 +62,17 @@ from pathlib import Path
 def main(ctx):
     assert Path.cwd().name == "agent-workspace" and Path("code/controller/controller.py").is_file()
     assert not Path("/var/run/docker.sock").exists() and not Path("/run/docker.sock").exists()
-    assert not Path("/home").exists() and not any(Path(path).exists() for path in CHECKOUTS)
+    # A workspace or Python environment below /home requires its ancestors.
+    # Every visible home entry must lead exclusively to those two mounts.
+    allowed = (Path.cwd(), Path(sys.prefix))
+    pending = [Path("/home")]
+    while pending:
+        parent = pending.pop()
+        if parent.exists() and parent not in allowed:
+            for child in parent.iterdir():
+                assert any(path.is_relative_to(child) for path in allowed), child
+                pending.append(child)
+    assert not any(Path(path).exists() for path in CHECKOUTS)
     assert not Path("/dev/nvidia0").exists() and not Path("/dev/nvidiactl").exists()  # No GPU.
     assert not os.environ.get("OPENROUTER_API_KEY") and set(os.environ) >= {"HOME", "PYTHONPATH", "OMP_NUM_THREADS"}
     assert not [p for p in Path("/proc").iterdir() if p.name.isdigit() and int(p.name) > 20]  # Own PID namespace.

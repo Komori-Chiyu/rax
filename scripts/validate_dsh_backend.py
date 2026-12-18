@@ -94,7 +94,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, required=True)
     parser.add_argument('--binary', type=Path, required=True)
-    parser.add_argument('--provider', choices=('openrouter','deepseek-api','deepseek-account','custom'), default='openrouter')
+    from harness.deepseek_cli.login import PROVIDERS
+    parser.add_argument('--provider', choices=PROVIDERS, default='openrouter')
     parser.add_argument('--key-file', type=Path)
     parser.add_argument('--auth-home', type=Path)
     parser.add_argument('--base-url')
@@ -112,7 +113,7 @@ def main():
     from services.benchmarks import BENCHMARKS, DEFAULT
     benchmark = args.benchmark or DEFAULT
     config = Configuration(root, args.task or BENCHMARKS[benchmark].task_names()[0], tuple(range(16)), 0, 0,
-        'GPU-aaaa', limits, limits, limits, agent_cli='dsh', agent_provider=args.provider, agent_effort='max',
+        'GPU-aaaa', limits, limits, limits, agent_cli='dsh', agent_provider=args.provider, agent_effort='high',
         benchmark=benchmark, formal_episodes=1, formal_eval_seed=1, formal_workers=1, external_perception=False,
         observation_profile='rgbd', demonstration_context=args.demonstration_context)
     deployed = dsh.deploy(config, binary=args.binary, model=args.model, key_file=args.key_file,
@@ -125,7 +126,7 @@ def main():
     server.calls = []
     threading.Thread(target=server.serve_forever, daemon=True).start()
     report = {'status': 'running', 'provider': args.provider, 'model': json.loads(deployed['login'].read_text())['model'],
-              'effort': 'max', 'started_at': time.time(), 'synthetic_mcp_fixture': True,
+              'effort': 'high', 'started_at': time.time(), 'synthetic_mcp_fixture': True,
               'real_robot_image': str(args.image), 'exploration_episodes_used': 0}
     write_json(root/'validation.json', report)
     try:
@@ -152,13 +153,13 @@ def main():
         assert server.marker in text and 'RESUMED' in text, 'Native persisted conversation did not resume'
         assert dsh.latest_session(deployed[dsh.HOME_KEY]) == report['session_id']
         audit = [json.loads(line) for line in (deployed[dsh.HOME_KEY]/'request-audit.jsonl').read_text().splitlines()]
-        if args.provider == 'openrouter':
-            assert audit and all((r.get('reasoning') or {}).get('effort') == 'max' or r.get('reasoning_effort') == 'max' for r in audit)
+        if args.provider in ('openrouter', 'custom-chat'):
+            assert audit and all((r.get('reasoning') or {}).get('effort') == 'high' or r.get('reasoning_effort') == 'high' for r in audit)
         else:
             assert audit and all((r.get('thinking') or {}).get('type') == 'enabled'
-                                 and (r.get('output_config') or {}).get('effort') == 'max' for r in audit)
+                                 and (r.get('output_config') or {}).get('effort') == 'high' for r in audit)
         assert any(r.get('image_blocks',0) > 0 for r in audit), 'No image reached the real provider request'
-        report.update(status='passed', resume=True, vision_wire=True, wire_max_effort=True,
+        report.update(status='passed', resume=True, vision_wire=True, wire_high_effort=True,
                       requests=len(audit), tool_calls=len(server.calls))
     except Exception as error:
         report.update(status='failed', error_type=type(error).__name__, error=str(error))

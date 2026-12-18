@@ -18,8 +18,12 @@ In development Python, bind `ctx = session.env(i)` and use
 the development wrapper; see [autonomous-control](../autonomous-control/SKILL.md)
 for the portable controller example. Use a separate `Context()` connection per
 concurrent Python worker; requests sharing one connection run one at a time.
+{% if external_perception %}
 The bound context adds `env_id` only where it applies; Gemini and
 `status` take no `env_id`, and the Gemini budget is shared.
+{% else %}
+The bound context adds `env_id` only where it applies. Call `status` without `env_id`.
+{% endif %}
 {% if not agent_formal %}
 
 `register`, `rehearse` and `submit` take no `env_id` and are refused while a call is

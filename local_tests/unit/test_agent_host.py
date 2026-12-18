@@ -113,3 +113,23 @@ def test_a_runtime_that_cannot_be_listed_is_hidden_whole(tmp_path, host):
     finally:
         runtime.chmod(0o700)
     assert runtime.resolve() in paths
+
+
+def test_operator_private_paths_in_generated_codex_permissions(tmp_path, host, monkeypatch):
+    from harness.codex_cli import auto_research as codex
+    from test_controller_backend import configuration
+
+    _, project = host
+    simulator = tmp_path / 'external-simulator'
+    simulator.mkdir()
+    simulator_link = tmp_path / 'editable-source'
+    simulator_link.symlink_to(simulator, target_is_directory=True)
+    sim_env = project / 'runtime/envs/simulator'
+    sim_env.mkdir(parents=True)
+    monkeypatch.setenv('RAX_PRIVATE_PATHS', os.pathsep.join(map(str, (simulator_link, sim_env))))
+    config = configuration(tmp_path / 'sessions')
+    workspace = config.root / 'workspace'
+    workspace.mkdir(parents=True)
+    profile = codex.permissions(config, {'workspace': workspace}, tmp_path / 's/mcp.sock')['filesystem']
+    assert profile[str(simulator.resolve())] == profile[str(sim_env.resolve())] == 'deny'
+    assert profile[str(workspace)] == 'write'

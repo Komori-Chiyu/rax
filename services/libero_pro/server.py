@@ -23,9 +23,10 @@ def parse_args(argv=None):
     parser.add_argument("--task", required=True)
     parser.add_argument("--output", required=True)
     parser.add_argument("--port", type=int, default=0)
-    parser.add_argument("--collection", type=int, choices=(0, 1, 2, 3, 4, 5, 6), required=True,
+    parser.add_argument("--collection", type=int, choices=range(17), required=True,
                         help="0: exploration layouts; 1: official LIBERO; 2-5: LIBERO-PRO swap, object, language, "
-                             "task; 6: swap exploration layouts (optional second stage)")
+                             "task; 6: swap exploration; 7/8: paired drawer swap; 9/10: paired swap; 11/12: paired task; "
+                             "13/14: serial swap; 15/16: serial task")
     parser.add_argument("--episode-timeout-seconds", type=int, default=0)
     parser.add_argument("--depth", dest="depth", action="store_true", default=True)
     parser.add_argument("--no-depth", dest="depth", action="store_false")

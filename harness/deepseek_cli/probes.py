@@ -58,6 +58,7 @@ const boundary=JSON.parse(readFileSync(process.env.RAX_DSH_BOUNDARY,'utf8'));
 const fs=Object.create(RaxFS.prototype);
 fs.config={cwd:boundary.workspace,diffBasisMaxBytes:10485760};
 fs.roots=boundary.file_read_roots;
+fs.private=boundary.private;
 await fs.resolve('AGENTS.md');
 for(const path of JSON.parse(process.env.RAX_PROBE_DENIED)){
   let denied=false;

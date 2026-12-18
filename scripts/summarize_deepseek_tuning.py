@@ -31,7 +31,7 @@ def main():
             matches = re.findall(r'OMP_NUM_THREADS=(\d+) is set', (directory/'serve.log').read_text())
             runtime = {'OMP_NUM_THREADS':matches[-1]} if matches else {}
         variant['runtime_env'] = runtime
-    report['sampling'] = {'temperature':1.0,'top_p':0.95,'thinking':'adaptive','effort':'max'}
+    report['sampling'] = {'temperature':1.0,'top_p':0.95,'thinking':'adaptive','effort': {75: 'high', 100: 'max'}.get(report['fixed_configuration']['reasoning_effort'], report['fixed_configuration']['reasoning_effort'])}
     report['measurement_scope'] = 'Fixed 512-output-token short/long image-code requests; 256-token concurrency sweeps; not full episode timing'
     write_json(args.root/'comparison.json',report)
     print(json.dumps(report,indent=2))

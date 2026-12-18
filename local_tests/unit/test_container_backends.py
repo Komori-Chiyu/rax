@@ -23,7 +23,7 @@ def test_launch_keeps_credentials_on_host_and_agent_inside_container(tmp_path, m
     native = importlib.import_module('harness.'+{'dsh': 'deepseek', 'kimi': 'kimi'}[name]+'_cli.auto_research')
     root = tmp_path/'trial'
     root.mkdir()
-    config = replace(configuration(root), agent_cli=name, agent_provider=provider, agent_effort='max')
+    config = replace(configuration(root), agent_cli=name, agent_provider=provider, agent_effort='high')
     key = tmp_path/'private-model.key'
     key.write_text('fixture-private-provider-key')
     key.chmod(0o600)

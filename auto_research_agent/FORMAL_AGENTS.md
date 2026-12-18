@@ -60,7 +60,9 @@ The skill links below are entry points; read only what the next step needs.
   [match-precision-to-error](.agents/skills/match-precision-to-error/SKILL.md): how to use an
   episode well.
 {% endif %}
+{% if external_perception %}
 - [gemini](.agents/skills/gemini/SKILL.md) for visual and spatial perception.
+{% endif %}
 
 ## How the episode ends
 
@@ -89,8 +91,12 @@ There is no wall-clock limit; the task step limit applies.
 {% endif %}
 Let your carried code do what it covers and prefer tested procedures over new
 experiments. Every reply reports the remaining episode steps; keep enough of them for
+{% if external_perception %}
 the conditions that must hold at the end. Gemini spending has no limit; each reply
 reports its cost in `budget`.
+{% else %}
+the conditions that must hold at the end.
+{% endif %}
 
 ## Workspace
 

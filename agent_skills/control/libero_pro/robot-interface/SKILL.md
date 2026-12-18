@@ -36,6 +36,10 @@ are not run.
 
 ## The measured state
 
+{% if robot.measured_arm_joints | default(false) %}
+`arm_joint_positions_rad` contains the seven measured Panda arm angles in radians, in joint order 1–7.
+{% endif %}
+
 `state` has 8 values:
 
 | Slice | Meaning |
@@ -88,7 +92,7 @@ Measured from the start pose through the official step:
 - `{{ camera }}`{% if 'eye_in_hand' in camera %}: on the gripper, looking along the fingers, moving with it{% else %}: the third-person view of the table and the arm{% endif %}.
 {% endfor %}
 
-Images are 256x256 RGB, upright as each camera sees the scene. The third-person camera
+Images are {{ robot.image_size }} RGB, upright as each camera sees the scene. The third-person camera
 faces the robot from the far side of the table: the robot is at the top of its image,
 image right is world +y and image down is roughly world +x. Motion replies return
 the final frame inline and save every 5th step as a frame sequence.

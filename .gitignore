@@ -38,3 +38,11 @@ secrets/
 .pypirc
 *.key
 *.pem
+
+# Local campaign bindings, operator records and model credentials
+/proof/*
+!/proof/tasks_80.json
+agent-login.json
+boundary.json
+simulator-env.json
+*.jsonl

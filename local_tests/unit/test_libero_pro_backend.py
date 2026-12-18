@@ -36,9 +36,9 @@ SIMULATOR_MODULES = ('services/libero_pro/session.py', 'services/libero_pro/serv
 # ------------------------------------------------------------------ contract
 def test_contract_selects_libero_pro_tools():
     contract = Contract(benchmark='libero_pro')
-    assert contract.robot_names == LIBERO_PRO_TOOLS
+    assert contract.robot_names == LIBERO_PRO_TOOLS - {T.SEGMENT}
     assert Contract(observation_profile='rgb-only', benchmark='libero_pro').robot_names == \
-        LIBERO_PRO_TOOLS - {'libero_pixel_to_position'}
+        LIBERO_PRO_TOOLS - {'libero_pixel_to_position', T.SEGMENT}
     with pytest.raises(PermissionError):
         contract.require_robot('dexjoco_step', {})
     assert contract.scoped_tools >= {'libero_step', 'start_episode'}
@@ -108,6 +108,78 @@ def test_layout_collections():
         ['libero_goal', 'libero_goal_swap', 'libero_goal_object', 'libero_goal_lan', 'libero_goal_task']
     with pytest.raises(ValueError):
         TK.init_states_path('libero_goal_1', 0)
+
+
+def test_paired_goal_swap_seed_ranges_camera_and_horizon(monkeypatch):
+    from services.libero_pro import task_rules
+
+    monkeypatch.setattr(task_rules, 'instruction', lambda task, collection: 'open the middle layer of the drawer')
+    for collection, seeds in ((7, range(51, 56)), (8, range(1, 6))):
+        assert TK.suite_directory('libero_goal_0', collection) == 'libero_goal_swap'
+        assert TK.camera_size(collection) == (800, 512)
+        assert TK.task_timeouts('libero_goal_0', collection)['native_step_limit'] == 1000
+        assert TK.task_timeouts('libero_goal_0', collection)['episode_seconds'] == 5600
+        assert '1000 control steps' in task_rules.task_context('libero_goal_0', collection=collection)
+        assert '800×512' in task_rules.task_context('libero_goal_0', collection=collection)
+        for seed in seeds:
+            assert TK.layout('libero_goal_0', collection, seed) == {'kind': 'paired_seeded_snapshot', 'seed': seed}
+        for outside in (seeds.start - 1, seeds.stop):
+            with pytest.raises(ValueError):
+                TK.layout('libero_goal_0', collection, outside)
+        with pytest.raises(ValueError):
+            TK.layout('libero_goal_1', collection, seeds.start)
+        with pytest.raises(ValueError):
+            TK.init_states_path('libero_goal_0', collection)
+    assert TK.camera_size(6) == (256, 256) and TK.native_step_limit('libero_goal_0', 6) == 300
+
+
+@pytest.mark.parametrize('collection', [7, 8])
+@pytest.mark.parametrize('profile', ['rgbd', 'rgb-only'])
+def test_paired_workspace_renders_its_native_camera_size(tmp_path, collection, profile):
+    from services.workspace import Setup, build, recipe_for
+
+    options = frozenset({'formal-episode'}) if collection == 8 else frozenset()
+    setup = Setup(Contract(benchmark='libero_pro', observation_profile=profile), options,
+                  task='libero_goal_0', collection=collection)
+    build(recipe_for(options), setup, tmp_path)
+    skills = tmp_path / '.agents' / 'skills'
+    for skill in ('robot-interface', 'object-localization'):
+        rendered = (skills / skill / 'SKILL.md').read_text()
+        assert '800x512' in rendered and '256x256' not in rendered
+
+
+def test_paired_reset_requires_matching_source_and_restored_bytes(tmp_path, monkeypatch):
+    import hashlib
+    from services.libero_pro.session import LiberoProSession
+
+    task = TK.ASPIRE_TASK
+    monkeypatch.setenv('LIBERO_PRO_DATA', str(tmp_path))
+    bddl = TK.bddl_path(task, 8)
+    bddl.parent.mkdir(parents=True)
+    bddl.write_text('drawer fixture')
+    sim = LiberoProSession(tmp_path / 'output', task, 8, include_depth=True)
+    native = np.array([0.5, 2.0], dtype='<f8')
+    sim.env = SimpleNamespace(get_sim_state=lambda: native, set_init_state=lambda state: {'image': 'native'})
+    sim.layout = TK.layout(task, 8, 1)
+    entry = {'state': native.tolist(), 'state_sha256': hashlib.sha256(native.tobytes()).hexdigest()}
+    manifest = {'schema': TK.ASPIRE_SNAPSHOT_SCHEMA, 'task': task, 'suite': 'libero_goal_swap',
+                'init_mode': 'seeded', 'post_settle_steps': 10, 'reset_controller': 'JOINT_POSITION',
+                'bddl_sha256': hashlib.sha256(bddl.read_bytes()).hexdigest(), 'seeds': {'1': entry}}
+    path = TK.aspire_snapshot_path()
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(manifest))
+    assert sim._paired_seeded_snapshot(1) == {'image': 'native'}
+    assert sim.layout['state_sha256'] == entry['state_sha256']
+    sim.env.get_sim_state = lambda: native + 1
+    with pytest.raises(ValueError, match='did not restore'):
+        sim._paired_seeded_snapshot(1)
+    entry['state'][0] = 9.0
+    path.write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match='digest mismatch'):
+        sim._paired_seeded_snapshot(1)
+    bddl.write_text('different fixture')
+    with pytest.raises(ValueError, match='BDDL digest'):
+        sim._paired_seeded_snapshot(1)
 
 
 def test_bddl_language_follows_libero_parsing():
@@ -342,7 +414,7 @@ def test_gateway_lists_and_routes_libero_tools(tmp_path):
                       refund=lambda *_: None, budget=lambda: {})
     token = gateway.acquire()
     names = {t['name'] for t in gateway.handle(token, {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'})['result']['tools']}
-    assert LIBERO_PRO_TOOLS <= names and not any(n.startswith(('humanoid_', 'dexjoco_')) for n in names)
+    assert LIBERO_PRO_TOOLS - {T.SEGMENT} <= names and T.SEGMENT not in names and not any(n.startswith(('humanoid_', 'dexjoco_')) for n in names)
     backend.start(formal=False, seed=0)
     reply = gateway.handle(token, {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
                                    'params': {'name': 'libero_step', 'arguments': {'actions': [[0.0] * 7] * 2}}})

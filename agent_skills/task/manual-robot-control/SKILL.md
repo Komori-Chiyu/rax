@@ -53,7 +53,7 @@ autonomous controller.
    [object-localization](../object-localization/SKILL.md), choose a small, inspectable
    action chunk, and pick the motion tool for it as
    [robot-interface](../robot-interface/SKILL.md) describes.
-{% if formal_episode %}
+{% if formal_episode or not live_success_check %}
 5. Inspect feedback and new images and revise the next action. Work through the
    completion checklist until every condition holds.
 {% else %}
@@ -146,6 +146,7 @@ completion. Finish as AGENTS.md describes.
 {% else %}
 ## Confirm success and hand off
 
+{% if live_success_check %}
 After strong visible evidence of completion, use `evaluate` for trusted task
 confirmation. Native `task_complete: true` also confirms success. An ended episode
 without confirmed success is not evidence of completion; do not infer its cause.
@@ -154,6 +155,11 @@ Partial visible progress, a successful plan or a clean tool return is insufficie
 After `evaluate` returns false, recover within the remaining episode steps when
 possible. Call `evaluate` again after meaningful action and new evidence, not
 repeated observation alone. When an episode ends, stop motion.
+{% else %}
+Keep checking the requested change in fresh images as you act. The episode ends
+on task success or when its step budget expires. Record the terminal
+`task_complete` result and stop motion.
+{% endif %}
 {% if agent_formal %}
 Start the next exploration episode while budget remains.
 `exploration_remaining: 0` means no new episodes; it does not remove the current

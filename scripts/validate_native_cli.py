@@ -191,7 +191,7 @@ def main():
     config = Configuration(root=root, task=args.task or BENCHMARKS[benchmark].task_names()[0],
         exploration_seeds=tuple(range(16)), formal_seed=0, eval_seed=0, sim_gpu='GPU-aaaa',
         development=limits, formal=limits, training=limits, agent_cli=args.backend,
-        agent_provider=args.provider, agent_effort='max', benchmark=benchmark,
+        agent_provider=args.provider, agent_effort='high', benchmark=benchmark,
         formal_episodes=1, formal_eval_seed=1, external_perception=False,
         demonstration_context='none' if args.fixture_workspace else 'terminal_state',
         **({'image': args.container_image} if CONTAINER else {}))
@@ -206,7 +206,7 @@ def main():
     server.calls = []
     threading.Thread(target=server.serve_forever, daemon=True).start()
     report = {'status': 'running', 'backend': args.backend, 'provider': args.provider,
-        'model': json.loads(deployed['login'].read_text())['model'], 'effort': 'max',
+        'model': json.loads(deployed['login'].read_text())['model'], 'effort': 'high',
         'started_at': time.time(), 'synthetic_mcp_fixture': True, 'exploration_episodes_used': 0}
     write_json(root/'validation.json', report)
     try:
@@ -238,10 +238,10 @@ def main():
             assert len(server.calls) == calls, 'Resume validation unexpectedly called a tool'
             assert cli.latest_session(deployed[cli.HOME_KEY]) == session_id
         audit = [json.loads(line) for line in (deployed[cli.HOME_KEY]/'request-audit.jsonl').read_text().splitlines()]
-        assert audit and all(r['effort'] == 'max' for r in audit)
+        assert audit and all(r['effort'] == 'high' for r in audit)
         assert any(r['image_blocks'] > 0 for r in audit), 'No image reached the provider request'
         report.update(status='passed', tool_call=True, tool_result=True, native_file=True, native_shell=True,
-                      session_id=session_id, resume=True, vision_wire=True, wire_max_effort=True,
+                      session_id=session_id, resume=True, vision_wire=True, wire_high_effort=True,
                       requests=len(audit), tool_calls=len(server.calls))
     except Exception as error:
         report.update(status='failed', error_type=type(error).__name__, error=str(error))

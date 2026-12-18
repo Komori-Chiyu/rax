@@ -23,6 +23,7 @@ from .gemini import GeminiRouter, load_key, MAX_REQUEST_BYTES
 from .recording import read_regular
 from .sandbox import ExecutionDeadline, deadline
 from .supervisor import Supervisor
+from . import fair_campaign
 from .storage import verify, project_directory
 from services.transfer import PARTS, transfer_size
 
@@ -92,6 +93,30 @@ DEFINITIONS = [
     tool('submit', 'One final submission, which closes exploration: freeze the exact cleanly rehearsed bundle for the formal batch (status.formal_episode_count held-out formal episodes); a clean rehearsal ran to its end without errors, whether or not the task succeeded. The formal batch runs it alone after you end your turn, each episode in a fresh sandbox and environment with no agent intervention, code changes or retries; you do not see its result. Each formal episode earns the task score, with partial credit for partial progress; errors and missing evidence score zero. The formal batch shares the Gemini budget.', {'bundle': STRING}, ['bundle']),
 ]
 
+MATCHED_TOOLS = {
+    'status': tool('status', 'Show the active episode kind, remaining observation and physical budgets, '
+        'immutable candidates in registration order, their five-trial reports and the eligible bundle.'),
+    'start_episode': tool('start_episode', 'Start a fresh observe (read-only, zero robot steps) or physical '
+        'development episode, closing the previous one. The host chooses the layout. Limits: 15 observe '
+        'and 6 physical episodes per task.', {'kind': {'type': 'string', 'enum': ['observe', 'physical']}},
+        ['kind'], images=True),
+    'register': tool('register', 'Freeze one of at most three candidate controller.py projects. '
+        'Complete the previous candidate before registering its successor.', SOURCE, ['source']),
+    'rehearse': tool('rehearse', 'Run this immutable candidate in five fresh independent sandboxes on the '
+        'five common development scenes. The report distinguishes native success, failure and errors. '
+        'Repeated requests return the same evidence.', {'bundle': STRING}, ['bundle']),
+    'submit': tool('submit', 'Submit the candidate with the most native successes across five scored '
+        'development scenes, earliest registration on ties. Submit after three complete candidates or '
+        'a perfect five-success candidate. Held-out evaluation runs only after the author exits.',
+        {'bundle': STRING}, ['bundle']),
+}
+
+SELECTABLE_START = tool('start_episode', 'Start a fresh observe (zero robot steps) or physical '
+    'development episode, closing the previous one. Choose a development seed from 51 through 55, '
+    'or omit it to cycle through those seeds separately for each kind. Up to 15 observe and '
+    '8 physical episodes per condition.', {'kind': {'type': 'string', 'enum': ['observe', 'physical']},
+    'seed': {'type': 'integer', 'enum': list(fair_campaign.SEEDS)}}, ['kind'], images=True)
+
 
 # The stage whose wall limit a lifecycle tool can exceed, named in its timeout error.
 LIFECYCLE_DEADLINES = {'start_episode': 'environment startup', 'evaluate': 'evaluation',
@@ -123,14 +148,26 @@ class ResearchFrontend:
         self.api_token = self.api.acquire()
 
     def tools(self):
-        return for_config(self.contract.select(self.robot_tools + DEFINITIONS + [
+        return for_config(self.contract.select(self.robot_tools + self.lifecycle_definitions() + [
             t for t in self.api.definitions() if t['name'] == 'gemini_generate']), self.s.config)
+
+    def lifecycle_definitions(self):
+        if self.contract.matched_development:
+            tools = MATCHED_TOOLS
+            if self.contract.selectable_probe_seeds:
+                tools = {**tools, 'start_episode': SELECTABLE_START}
+            return [tools.get(t['name'], t) for t in DEFINITIONS]
+        return DEFINITIONS
 
     @contextmanager
     def frozen(self):
         # The agent's commands can leave background writers. Stop the agent CLI and
         # everything it runs while its submission is copied or executed.
-        with agent_host.frozen(self.agent_pid_file):
+        native = agent_host.frozen(self.agent_pid_file)
+        if self.s.config.agent_cli == 'dsh':
+            from harness.deepseek_cli.docker_shell import frozen
+            native = frozen(self.s.config.root, native)
+        with native:
             yield
 
     def source(self, name):
@@ -158,6 +195,13 @@ class ResearchFrontend:
                 'episode_timeout_seconds': self.s.config.formal.wall_seconds,
                 'artifacts': self.s._recording.paths if self.s._recording else None,
                 'api_budget': self.s.budget()}
+        if self.contract.matched_development:
+            value.pop('task')
+            value['matched_development'] = fair_campaign.public_status(state)
+            value['exploration_remaining'] = sum(value['matched_development']['interactive_remaining'].values())
+            value['active_episode_kind'] = (state.get('active') or {}).get('fair_kind')
+            if self.contract.selectable_probe_seeds and value['active_episode_kind']:
+                value['active_probe_seed'] = state['active']['fair_seed']
         if self.contract.bundle_tools:
             value.update({
                 'formal_reserved': state['formal_reserved'],
@@ -174,6 +218,8 @@ class ResearchFrontend:
     def exploration_closed(self):
         """Budget spent with nothing running, or (code mode) the bundle already submitted."""
         state = self.s.state
+        if self.contract.matched_development:
+            return bool(state['formal_reserved'])
         return bool(state['formal_reserved']) or (
             not state.get('active') and state['exploration_started'] >= len(self.s.config.exploration_seeds))
 
@@ -263,7 +309,7 @@ class ResearchFrontend:
         if name in ALL_ROBOT_TOOLS or name == 'gemini_generate':
             self.contract.require_robot(name, args)
             return self.robot(name, args)
-        definition = next((t for t in DEFINITIONS if t['name'] == name), None)
+        definition = next((t for t in self.lifecycle_definitions() if t['name'] == name), None)
         if definition is None or name not in self.contract.tool_names:
             raise PermissionError('Unknown tool')
         schema = definition['inputSchema']
@@ -277,11 +323,17 @@ class ResearchFrontend:
         if name == 'status':
             value = self.status()
         elif name == 'start_episode':
-            if self.s.state['formal_reserved'] or self.s.state['exploration_started'] >= len(self.s.config.exploration_seeds):
+            if self.s.state['formal_reserved']:
+                raise RuntimeError('Exploration is closed')
+            if self.contract.matched_development:
+                if 'seed' in args and args['seed'] is None:
+                    raise ValueError('Choose a development seed from 51 through 55 or omit seed')
+                fair_campaign.interactive_slot(self.s.state, **args)
+            elif self.s.state['exploration_started'] >= len(self.s.config.exploration_seeds):
                 raise RuntimeError('No exploration episode remains; call status for the next step')
             if self.s.state['active']:
                 self.s.finish_interactive()
-            self.s.start_interactive()
+            self.s.start_interactive(**args)
             return self.robot(self.contract.bench.observe_tool, {})
         elif name == 'evaluate':
             if not self.s.gateway or self.s.state['formal_reserved']:
@@ -289,7 +341,7 @@ class ResearchFrontend:
             if self.s.gateway.simulator_exited:
                 raise RuntimeError(f'Cannot evaluate: {self.s.gateway.simulator_exited}')
             with deadline(60):
-                evaluation = self.s.backend.evaluate()
+                evaluation = self.s.gateway.interactive_evaluation(self.s.backend)
             if complete(evaluation):
                 self.s._success()
             value = {'evaluation': sanitized(evaluation), **self.status()}
@@ -323,7 +375,8 @@ class ResearchFrontend:
             with self.frozen():
                 if self.s.state.get('active'):
                     self.s.finish_interactive()
-                value = self.public_result(self.s.run(args['bundle'], formal=False))
+                scored = self.s.run(args['bundle'], formal=False)
+                value = scored if self.contract.matched_development else self.public_result(scored)
         return self.reply(value)
 
     def reply(self, value):
@@ -430,7 +483,12 @@ class ResearchFrontend:
                                     response = {'jsonrpc': '2.0', 'id': None,
                                         'error': {'code': -32700, 'message': 'Invalid request'}}
                                 else:
-                                    response = self.handle(request)
+                                    if isinstance(request, dict) and request.get('method') == 'rax/native-candidate-frontier':
+                                        from harness.deepseek_cli.candidate_frontier import dispatch
+                                        decision = dispatch(self, connection, request, listener, buffers)
+                                        response = {'jsonrpc': '2.0', 'id': request.get('id'), 'result': decision}
+                                    else:
+                                        response = self.handle(request)
                                 if response is not None:
                                     connection.settimeout(5)
                                     connection.sendall(json.dumps(response, allow_nan=False).encode() + b'\n')
